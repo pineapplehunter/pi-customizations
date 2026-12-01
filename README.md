@@ -28,17 +28,17 @@ pi-update --local /absolute/path/to/pi-customizations
 pi-update
 ```
 
-Both modes hand a local npm tarball to `pi install`, so Pi installs the resources
-and their dependencies. `--local` includes uncommitted edits without modifying
-or fetching the checkout. Plain `pi-update` shallow-clones
+Plain `pi-update` shallow-clones
 `https://github.com/pineapplehunter/pi-customizations` at `main`; override it with
 `--repo URL`, `--branch NAME`, `PI_CUSTOMIZATIONS_REPO`, or
-`PI_CUSTOMIZATIONS_BRANCH`. Neither mode publishes the tarball or updates Pi itself.
+`PI_CUSTOMIZATIONS_BRANCH`. `--local` copies uncommitted edits without modifying
+or fetching the source checkout.
 
-The package is installed under `~/.pi/agent/npm/node_modules/pi-customizations`.
-The active tarball and external package ownership state live in
-`~/.pi/agent/pi-update/`. After a successful migration, the updater removes the
-old copied snapshots and their settings entry. It leaves unrelated files alone.
+Both modes run `npm ci` for runtime dependencies before replacing the active
+checkout at `~/.pi/agent/pi-update/checkout`. Pi loads that directory as a
+local package using `package.json`. The updater does not pack, publish, or
+update Pi itself. On migration it removes the old updater-owned npm install,
+archives, and snapshots, leaving unrelated files alone.
 
 The updater merges external package entries, copies `AGENTS.md`, and refreshes
 global packages. It preserves unrelated settings, auth, and sessions. Package

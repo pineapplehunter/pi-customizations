@@ -11,6 +11,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { FAST_ENV, fastIsActive, parseFastSetting, readFastDefault, saveFastDefault } from "./fast.js";
 import { installUsage, type Account } from "./usage.js";
 import { chooseRoute, ID, isRoute, readRouteDefault, ROUTES, saveRouteDefault, sessionRoute, type Route } from "./route.js";
 
@@ -18,6 +19,7 @@ type Catalog = { routes: Route[]; models: Model<Api>[]; warning?: string };
 const automaticRoute = (routes?: Route[]) => routes?.includes("auto") ? "auto" : routes?.[0];
 const BASE = "http://codex-host.invalid"; // Never used as a network destination.
 const AUTH = { apiKey: "local-codex-broker" }; // Non-secret availability marker.
+const FAST_USAGE = "Usage: /fast or /fast default <on|off|YYYY-MM-DD> (expires at midnight UTC)";
 
 function connect(socketPath: string, path: string, signal?: AbortSignal, data?: unknown): Promise<IncomingMessage> {
   const body = data === undefined ? undefined : Buffer.from(JSON.stringify(data));
@@ -64,24 +66,45 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   let route = defaultRoute ?? automaticRoute(initial?.routes);
   let autoAccount: Account | undefined;
   let sessionVersion = 0;
-  let fast = false;
+  const isSubagent = process.env.PI_SUBAGENT_ROLE === "child";
+  // A child with no launch snapshot must not pick up a default the parent opted out of.
+  let fastDefault = isSubagent
+    ? parseFastSetting(process.env[FAST_ENV])
+    : await readFastDefault().catch(() => undefined);
+  let fastVerified = false;
+  let fastOverride: "on" | "off" | undefined;
   let fastCheck: AbortController | undefined;
+  const fastSetting = () => fastOverride ?? fastDefault;
+  const fastEnabled = () => fastVerified && fastIsActive(fastSetting());
   const stopFast = () => {
-    fast = false;
+    fastVerified = false;
     fastCheck?.abort();
     fastCheck = undefined;
   };
-  pi.on("model_select", ({ model, previousModel }) => {
-    if (model.id !== previousModel?.id || model.provider !== previousModel?.provider) stopFast();
+  const publishFastSetting = () => {
+    const setting = fastSetting();
+    // Shell launches snapshot this preference; the child checks its own model and route.
+    if (!isSubagent && setting && fastIsActive(setting)) process.env[FAST_ENV] = setting;
+    else delete process.env[FAST_ENV];
+  };
+  const applyFastDefault = async (ctx: ExtensionContext) => {
+    stopFast();
+    if (fastOverride === "on") fastOverride = undefined;
+    publishFastSetting();
+    if (fastIsActive(fastSetting()) && ctx.model?.provider === ID) await enableFast(ctx);
+  };
+  pi.on("model_select", async ({ model, previousModel }, ctx) => {
+    if (model.id !== previousModel?.id || model.provider !== previousModel?.provider) await applyFastDefault(ctx);
   });
 
   const clearAutoAccount = () => { autoAccount = undefined; sessionVersion++; };
-  pi.on("session_start", (_, ctx) => {
+  pi.on("session_start", async (_, ctx) => {
     route = sessionRoute(ctx) ?? defaultRoute ?? automaticRoute(catalog?.routes);
     clearAutoAccount();
-    stopFast();
+    fastOverride = undefined;
+    await applyFastDefault(ctx);
   });
-  pi.on("session_shutdown", () => { clearAutoAccount(); stopFast(); });
+  pi.on("session_shutdown", () => { clearAutoAccount(); stopFast(); delete process.env[FAST_ENV]; });
   const call = async <T>(path: string, data: object, signal?: AbortSignal, timeoutMs = 12_000) => {
     const timeout = AbortSignal.timeout(timeoutMs);
     const res = await connect(socket, path, signal ? AbortSignal.any([timeout, signal]) : timeout, data);
@@ -90,47 +113,81 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return result;
   };
   const currentRoute = () => route ?? automaticRoute(catalog?.routes);
-  const updateUsage = installUsage(pi, call, currentRoute, () => autoAccount, () => fast);
-  pi.registerCommand("fast", {
-    description: "Toggle priority for the current host Codex model and route",
-    handler: async (args, ctx) => {
-      if (args.trim()) return ctx.ui.notify("Usage: /fast", "warning");
-      if (ctx.model?.provider !== ID) return ctx.ui.notify("Select a host Codex model to use /fast.", "info");
-      if (fast) {
-        stopFast();
-        updateUsage();
-        return ctx.ui.notify("Codex Fast off.", "info");
+  const updateUsage = installUsage(pi, call, currentRoute, () => autoAccount, fastEnabled);
+  async function enableFast(ctx: ExtensionContext, manual = false) {
+    if (ctx.model?.provider !== ID) return ctx.ui.notify("Select a host Codex model to use /fast.", "info");
+    if (fastCheck) return ctx.ui.notify("Checking Codex Fast capability.", "info");
+    const selected = currentRoute();
+    if (!selected) return ctx.ui.notify("No host Codex route is available.", "warning");
+    const check = new AbortController();
+    fastCheck = check;
+    try {
+      const result = await call<{ account: Account; capability: "supported" | "unsupported" | "unknown" }>(
+        "/v1/fast", { model: ctx.model.id, route: selected }, check.signal, 18_000);
+      if (fastCheck !== check || currentRoute() !== selected) return;
+      if (result.capability !== "supported") {
+        const account = ROUTES[result.account];
+        return ctx.ui.notify(result.capability === "unsupported"
+          ? `Codex ${account} does not advertise Fast for this model.`
+          : `Could not verify Fast on Codex ${account}. Fast remains off.`, "warning");
       }
-      if (fastCheck) return ctx.ui.notify("Checking Codex Fast capability.", "info");
-      const selected = currentRoute();
-      if (!selected) return ctx.ui.notify("No host Codex route is available.", "warning");
-      const check = new AbortController();
-      fastCheck = check;
-      try {
-        const result = await call<{ account: Account; capability: "supported" | "unsupported" | "unknown" }>(
-          "/v1/fast", { model: ctx.model.id, route: selected }, check.signal, 18_000);
-        if (fastCheck !== check || currentRoute() !== selected) return;
-        if (result.capability !== "supported") {
-          const account = ROUTES[result.account];
-          return ctx.ui.notify(result.capability === "unsupported"
-            ? `Codex ${account} does not advertise Fast for this model.`
-            : `Could not verify Fast on Codex ${account}. Fast remains off.`, "warning");
+      if (manual) {
+        fastOverride = "on";
+        publishFastSetting();
+      } else if (!fastIsActive(fastSetting())) return;
+      fastVerified = true;
+      updateUsage();
+      ctx.ui.notify(`Codex Fast on (verified on ${ROUTES[result.account]}). Priority can use more quota.`, "info");
+    } catch (error) {
+      if (!check.signal.aborted) ctx.ui.notify(error instanceof Error ? error.message : "Could not verify Codex Fast.", "warning");
+    } finally {
+      if (fastCheck === check) fastCheck = undefined;
+    }
+  }
+  pi.registerCommand("fast", {
+    description: "Toggle Codex Fast or set a global default (optionally with an expiry date)",
+    handler: async (args, ctx) => {
+      const [action, value, extra] = args.trim().split(/\s+/);
+      if (action === "default" && !extra) {
+        if (isSubagent) return ctx.ui.notify("Set the Fast default in the parent Pi session.", "warning");
+        const setting = parseFastSetting(value);
+        if (value !== "off" && !fastIsActive(setting)) return ctx.ui.notify(FAST_USAGE, "warning");
+        try {
+          await saveFastDefault(setting);
+        } catch (error) {
+          return ctx.ui.notify(error instanceof Error ? error.message : "Could not save the Fast default.", "warning");
         }
-        fast = true;
+        fastDefault = setting;
+        fastOverride = undefined;
+        ctx.ui.notify(setting === "on" ? "Codex Fast default on. Priority can use more quota." : setting
+          ? `Codex Fast default on until ${setting} 00:00 UTC.` : "Codex Fast default off.", "info");
+        await applyFastDefault(ctx);
         updateUsage();
-        ctx.ui.notify(`Codex Fast on (verified on ${ROUTES[result.account]}). Priority can use more quota.`, "info");
-      } catch (error) {
-        if (!check.signal.aborted) ctx.ui.notify(error instanceof Error ? error.message : "Could not verify Codex Fast.", "warning");
-      } finally {
-        if (fastCheck === check) fastCheck = undefined;
+        return;
+      }
+      if (action) return ctx.ui.notify(FAST_USAGE, "warning");
+      if (fastIsActive(fastSetting())) {
+        fastOverride = "off";
+        stopFast();
+        publishFastSetting();
+        updateUsage();
+        return ctx.ui.notify("Codex Fast off for this session.", "info");
+      }
+      if (fastIsActive(fastDefault)) {
+        fastOverride = undefined;
+        await applyFastDefault(ctx);
+        updateUsage();
+      } else {
+        await enableFast(ctx, true);
       }
     },
   });
-  pi.on("session_tree", (_, ctx) => {
+  pi.on("session_tree", async (_, ctx) => {
     const next = sessionRoute(ctx) ?? defaultRoute ?? automaticRoute(catalog?.routes);
-    if (next !== route) stopFast();
+    const changed = next !== route;
     route = next;
     clearAutoAccount();
+    if (changed) await applyFastDefault(ctx);
     updateUsage();
   });
   pi.registerCommand("codex-route", {
@@ -152,8 +209,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           defaultRoute = choice.route;
         }
         pi.appendEntry("codex-route", choice.route);
-        if (route !== choice.route) { clearAutoAccount(); stopFast(); }
-        route = choice.route;
+        if (route !== choice.route) {
+          clearAutoAccount();
+          route = choice.route;
+          await applyFastDefault(ctx);
+        }
         updateUsage();
         ctx.ui.notify(choice.save ? `Codex route: ${ROUTES[route]} (saved as default)` :
           `Codex route: ${ROUTES[route]} (this session)`, "info");
@@ -197,7 +257,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     lazyStream(model, async () => {
       const version = sessionVersion;
       const tier = full && options && "serviceTier" in options ? options.serviceTier : undefined;
-      const fastRequested = fast || tier === "priority";
+      const fastRequested = fastEnabled() || tier === "priority";
       const selectedRoute = route;
       const available = await discover(options?.signal);
       const selected = selectedRoute ?? automaticRoute(available.routes);

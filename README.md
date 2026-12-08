@@ -70,8 +70,14 @@ executables exist; `/open-file` requires the separate host chooser;
 `pueue` and `pueued` on PATH; its standalone extension now initializes its own
 private daemon/config/callback on Linux and macOS. The `codex-host` provider
 requires the Nix-managed host broker. Use `/codex-route` to select Personal,
-Work, or Auto. Installing this package does not provide the sandbox, brokers,
-or subagent launcher.
+Work, or Auto. `/fast` toggles priority for the current session. Use
+`/fast default YYYY-MM-DD` to enable it for all host Codex sessions using
+this Pi agent directory until midnight UTC at the **start** of that date.
+Use `/fast default on` for no expiry or `/fast default off` to remove the
+default. Existing sessions pick up changes on reload. Fast is only enabled
+when the broker verifies support, and priority can use more quota.
+Installing this package does not provide the sandbox, brokers, or subagent
+launcher.
 See [brokered web tools](extensions/codex-host/web/README.md) for web setup and
 [Pueue](extensions/pueue-tool/README.md) for independent installation and
 completion delivery/log browsing. The private

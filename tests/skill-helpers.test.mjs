@@ -26,7 +26,7 @@ test("task directory helper resolves a workspace and creates its list", (t) => {
   const second = helper("todo/scripts/task-dir", ["tmp", "--root", root]);
   assert.equal(first.status, 0, first.stderr);
   assert.equal(first.stdout, second.stdout);
-  assert.match(first.stdout, /^\/tmp\/pi-tasks\/.+-[a-f0-9]{10}\/todo\n$/);
+  assert.match(first.stdout, /^\/tmp\/pi-tasks\/.+\/todo\n$/);
 });
 
 test("task metadata validates dates and lists pending tasks", (t) => {

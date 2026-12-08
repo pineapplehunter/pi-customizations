@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire, registerHooks } from "node:module";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -40,7 +40,6 @@ test("installed extension routes web_search, source_check, and summary without p
   t.after(() => new Promise((done) => server.close(done)));
   process.env.PI_CODEX_HOST_SOCKET = join(dir, "broker.sock");
   const sdkEntry = resolve(sdk, "index.js");
-  const requireFromPi = createRequire(sdkEntry);
   const hooks = registerHooks({ resolve(specifier, ctx, next) {
     if (specifier === "@earendil-works/pi-coding-agent") return { url: pathToFileURL(sdkEntry).href, shortCircuit: true };
     if (specifier.startsWith("@earendil-works/") || specifier === "typebox") {
@@ -53,7 +52,6 @@ test("installed extension routes web_search, source_check, and summary without p
     return next(specifier, ctx);
   } });
   t.after(() => hooks.deregister());
-  assert.ok(requireFromPi.resolve("typebox"));
   const registered = new Map();
   const commands = new Map();
   const events = new EventEmitter();

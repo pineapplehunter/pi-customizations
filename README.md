@@ -11,21 +11,20 @@ Skills are grouped by provenance:
 - `skills/anthropic/` — vendored Anthropic skills tracked in `upstream.json`.
 
 Pi discovers both groups recursively. The Pueue skill lives with its standalone
-package at `extensions/pueue-tool/skills/pueue/`. Skill names and `/skill:<name>`
-commands are unchanged. `pi-update` installs both complete trees. Path-based
-package filters referencing the old `skills/<name>/` paths must be updated to
-include the group.
+package at `extensions/pueue-tool/skills/pueue/`. `pi-update` installs both
+complete trees. Use `skills/<group>/<name>/` in path-based package filters
+for grouped skills.
 
 ## Personal update workflow (NixOS)
 
 `pi-update` is implemented and installed by
 [nixos-config](https://github.com/pineapplehunter/nixos-config/tree/main/home/pi-coding-agent),
-not this repository. After the one-time Home Manager/NixOS rebuild:
+not this repository. After activating Home Manager/NixOS to install it:
 
 ```sh
-pi-update --local /absolute/path/to/pi-customizations
-# After committing/pushing this repository to GitHub:
 pi-update
+# Or install from a local source checkout:
+pi-update --local /absolute/path/to/pi-customizations
 ```
 
 Plain `pi-update` shallow-clones
@@ -35,14 +34,13 @@ Plain `pi-update` shallow-clones
 or fetching the source checkout.
 
 Both modes run `npm ci` for runtime dependencies before replacing the active
-checkout at `~/.pi/agent/pi-update/checkout`. Pi loads that directory as a
-local package using `package.json`. The updater does not pack, publish, or
-update Pi itself. On migration it removes the old updater-owned npm install,
-archives, and snapshots, leaving unrelated files alone.
+checkout at `~/.pi/agent/pi-update/checkout`. They do not install Pi peer
+dependencies or run dependency scripts. Pi loads the checkout as a local
+package using `package.json`; the updater does not update Pi itself.
 
-The updater merges external package entries, copies `AGENTS.md`, and refreshes
-global packages. It preserves unrelated settings, auth, and sessions. Package
-updates are not transactional; an external update failure can leave the new
+The updater tracks the external package entries it adds, copies `AGENTS.md`,
+and refreshes global packages. It preserves manual package choices, unrelated
+settings, auth, and sessions. An external update failure can leave the new
 customizations installed. Fix the error and rerun. Restart Pi after updating.
 
 ## Use with ordinary Pi (Ubuntu and other systems)
@@ -53,7 +51,7 @@ With a current Pi and Node.js 22.18 or newer:
 pi install git:github.com/pineapplehunter/pi-customizations@main
 # Or install runtime dependencies and try a checkout for one invocation:
 cd /absolute/path/to/pi-customizations
-npm ci --omit=dev --legacy-peer-deps --ignore-scripts
+npm ci --omit=dev --ignore-scripts
 pi -e .
 ```
 
@@ -124,7 +122,7 @@ other managed Pi settings requires an explicit updater change rather than
 overwriting users' preferences. Project-specific NixOS skills remain in nixos-config's `.pi/skills`.
 
 ```sh
-npm install --legacy-peer-deps
+npm ci --ignore-scripts
 npm test
 ```
 

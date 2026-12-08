@@ -44,11 +44,10 @@ ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT HOST
 ```
 
 Run `pi-update --local /path/to/pi-customizations` and restart Pi. The updater
-uses Pi's package installer to install the server's Node dependencies. No
-separate setup is needed. Rebuild and activate the updated Home Manager/NixOS
-configuration first if you still have the old updater.
+installs the server's Node dependencies with `npm ci` in the managed checkout.
+No separate setup is needed.
 
 The browser loads Tailwind from jsDelivr. The inbox and replies still work
 without CDN access, but the page is unstyled. The extension does not bundle
 or build third-party assets. For development and tests in the checkout, run
-`npm install --legacy-peer-deps`.
+`npm ci --ignore-scripts`.

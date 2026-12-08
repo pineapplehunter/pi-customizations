@@ -30,7 +30,8 @@ than assuming ordinary Pi provides these integrations. The authoritative
   checkout, hard links, or concurrent shared workspace. Launcher copies/merges
   no project files. **Task files** specify scope, constraints, output, verification.
 - `pi-subagent NAME WORKSPACE TASK_FILE` enqueues asynchronously. Save its JSON:
-  `name`, `session_id`, `task_id`, `state_directory`, `response_path`, `stdout_path`.
+  `name`, `session_id`, `task_id`, `model`, `thinking_level`, `state_directory`,
+  `response_path`.
   Name is a label. `--run` is internal; no launcher status/cleanup commands or
   state-root overrides exist. State is `/tmp/pi-subagent-state/SESSION_ID`.
 - **Do not use `--no-inherit-resources` by default.** Keep normal discovery for
@@ -51,10 +52,11 @@ than assuming ordinary Pi provides these integrations. The authoritative
 - Configure named model/thinking presets with `/subagents` in the parent UI.
   Presets are stored in `$PI_CODING_AGENT_DIR/subagents.json`.
   `PI_CODING_AGENT_DIR` is required; there is no shared configuration fallback.
-  Launch with `--profile light` or `--profile deep`, or omit it for the default.
-  Model/thinking can only be set in presets; there are no per-field CLI flags.
-  Parent model/thinking environment is never used. Launch JSON shows resolved
-  values. Resume preserves the previous selection unless `--profile` is supplied.
+  For a new launch, pass `--profile light` or `--profile deep`, or omit it for
+  the default. Each preset requires a model and thinking level; there are no
+  per-field CLI flags. The parent's model/thinking environment is never used.
+  Queued workers use the saved `selection.json`. Resume requires that selection
+  unless you supply `--profile`.
   For host-backed Codex, start the normal broker-enabled **plain `pi`** and
   explicitly select **Codex (host)** (`codex-host/<model>`) in `/subagents`.
   The launcher checks the parent's wrapper-provided Unix socket when queuing
@@ -119,7 +121,7 @@ pi-subagent completion-review "$r/completion" "$r/task.md" \
 
 After either example completes, read its `response_path` first; skip logs for a
 usable report. For failed tasks or missing/incomplete reports, start with
-`pueue log --lines 3 TASK_ID`, increasing `--lines` if needed (or read `stdout_path`).
+`pueue log --lines 3 TASK_ID`, increasing `--lines` if needed.
 
 ## Results, resume, cleanup
 
@@ -138,7 +140,7 @@ usable report. For failed tasks or missing/incomplete reports, start with
   Task ID/label cannot resume it. Repeat the original `--context` exactly unless
   reassignment was requested (no stored role). Explain changed inputs so files
   are reread. Archive results:
-  turns replace prompt/report/stdout. Never alter active workspace/state or reuse
+  turns replace the prompt and report. Each task keeps its own Pueue log. Never alter active workspace/state or reuse
   queued/running/locked sessions.
 - State survives parent Pi restart, not necessarily tmp cleanup. Before deletion,
   stop active tasks and verify terminal status with `pueue status`; then

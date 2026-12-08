@@ -10,7 +10,7 @@ import {
   type SimpleStreamOptions,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { FAST_ENV, fastIsActive, parseFastSetting, readFastDefault, saveFastDefault } from "./fast.js";
 import { installUsage, type Account } from "./usage.js";
 import { chooseRoute, ID, isRoute, readRouteDefault, ROUTES, saveRouteDefault, sessionRoute, type Route } from "./route.js";
@@ -26,8 +26,7 @@ function connect(socketPath: string, path: string, signal?: AbortSignal, data?: 
   return new Promise((resolve, reject) => {
     const req = request({
       socketPath, path, signal, agent: false, method: body ? "POST" : "GET",
-      headers: body ? { "Content-Type": "application/json", "Content-Length": body.length,
-        ...(path === "/v1/chat" ? { "X-Pi-Codex-Route-Events": "1", "X-Pi-Codex-Status-Events": "1" } : {}) } : undefined,
+      headers: body ? { "Content-Type": "application/json", "Content-Length": body.length } : undefined,
     }, resolve);
     req.on("error", reject);
     req.end(body);
@@ -242,9 +241,10 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         call.signal?.throwIfAborted();
         throw new Error(timeout.aborted ? "Host Codex search timed out." : "Host Codex search socket unavailable.");
       }
-      const result = await readJson<{ account?: Account; answer: string; results: unknown[]; error?: string }>(res);
+      const result = await readJson<{ account: Account; answer: string; results: unknown[]; error?: string }>(res);
       if (res.statusCode !== 200) throw new Error(result.error ?? "Host Codex search failed.");
-      if (selected === "auto" && version === sessionVersion && (result.account === "work" || result.account === "personal")) {
+      if (result.account !== "work" && result.account !== "personal") throw new Error("Invalid Codex search account.");
+      if (selected === "auto" && version === sessionVersion) {
         autoAccount = result.account;
         updateUsage();
       }
@@ -286,17 +286,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       const res = await connect(socket, "/v1/chat", options?.signal, {
         ...(payload ?? data), route: selected, model: model.id, fast: fastRequested, serviceTier: tier,
       });
-      try {
-        // Older brokers cannot report upstream HTTP status.
-        if (res.headers["x-pi-codex-status-events"] !== "1") {
-          await options?.onResponse?.({ status: res.statusCode ?? 0, headers: {} }, model);
-        }
-        if (res.statusCode !== 200) {
+      if (res.statusCode !== 200) {
+        try {
           throw new Error((await readJson<{ error: string }>(res)).error);
+        } finally {
+          res.destroy();
         }
-      } catch (error) {
-        res.destroy();
-        throw error;
       }
       return (async function* () {
         let pending = "";

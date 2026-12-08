@@ -9,7 +9,6 @@ export type Reply = { id: string; text: string; choice?: string; comment?: true;
 type Image = { id: string; alt: string; mime: string };
 type Round = { body: string; options: string[]; replies: Reply[] };
 export type Card = { id: string; title: string; images: Image[]; rounds: Round[]; retracted?: true };
-type LegacyCard = Omit<Card, "rounds"> & Round;
 type Request = { title: string; body: string; options?: string[]; images?: { path: string; alt: string }[] };
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
@@ -51,13 +50,13 @@ export class ReviewStore {
     }
     this.id = createHash("sha256").update(session).digest("hex");
     this.directory = join(root, this.id);
+    const path = join(this.directory, "cards.json");
     try {
-      const saved: (Card | LegacyCard)[] = JSON.parse(readFileSync(join(this.directory, "cards.json"), "utf8"));
-      this.cards = saved.map(card => {
-        if ("rounds" in card) return card;
-        const { body, options, replies, ...rest } = card;
-        return { ...rest, rounds: [{ body, options, replies }] };
-      });
+      const saved: Card[] = JSON.parse(readFileSync(path, "utf8"));
+      if (!Array.isArray(saved) || saved.some(card => !Array.isArray(card?.rounds) || !card.rounds.length)) {
+        throw new Error(`Invalid review cards in ${path}`);
+      }
+      this.cards = saved;
     } catch (error) { if (!isMissing(error)) throw error; }
   }
 

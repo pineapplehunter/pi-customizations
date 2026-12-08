@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { readDefaultFile, saveDefaultFile } from "./defaults.js";
 
 export const ID = "codex-host";
 export const ROUTES = { auto: "Auto", work: "Work", personal: "Personal" } as const;
@@ -15,26 +13,15 @@ export function sessionRoute(ctx: ExtensionContext): Route | undefined {
   }
 }
 
-const defaultPath = () => join(getAgentDir(), "codex-route-default");
+const DEFAULT_FILE = "codex-route-default";
 
 export async function readRouteDefault(): Promise<Route | undefined> {
-  try {
-    const value = (await readFile(defaultPath(), "utf8")).trim();
-    if (isRoute(value)) return value;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
+  const value = await readDefaultFile(DEFAULT_FILE);
+  if (isRoute(value)) return value;
 }
 
 export async function saveRouteDefault(route: Route): Promise<void> {
-  const path = defaultPath();
-  const temp = `${path}.${randomUUID()}`;
-  try {
-    await writeFile(temp, `${route}\n`, { mode: 0o600, flag: "wx" });
-    await rename(temp, path);
-  } finally {
-    await rm(temp, { force: true });
-  }
+  return saveDefaultFile(DEFAULT_FILE, route);
 }
 
 export function chooseRoute(ctx: ExtensionContext, choices: Route[], current?: Route, saved?: Route) {

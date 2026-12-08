@@ -117,8 +117,8 @@ On completion, read `response_path` first. A usable report normally needs no
 `pueue log --lines 3 TASK_ID`, expanding only if needed. Do independent work and
 end your response when only workers remain; don't wait/poll.
 
-**Audit actual reads before scoring.** Inspect tool-call records in returned
-`stdout_path` (Pi RPC: `tool_execution_start`, `toolName: read`, `args.path`).
+**Audit actual reads before scoring.** Inspect tool-call records with
+`pueue log --full TASK_ID` (Pi RPC: `tool_execution_start`, `toolName: read`, `args.path`).
 Normalize relative paths against the child's project cwd; confirm the intended
 reference was read fully, inputs match the snapshot, and no installed target or
 unapproved material was used. A report's claimed reference or task Success is

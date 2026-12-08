@@ -1,10 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { readDefaultFile, saveDefaultFile } from "./defaults.js";
 
 export const FAST_ENV = "PI_CODEX_HOST_FAST";
-const defaultPath = () => join(getAgentDir(), "codex-fast-default");
+const DEFAULT_FILE = "codex-fast-default";
 
 export function parseFastSetting(value?: string): string | undefined {
   if (value === "on") return value;
@@ -18,21 +15,9 @@ export const fastIsActive = (setting?: string) =>
   setting === "on" || (setting !== undefined && Date.now() < Date.parse(setting));
 
 export async function readFastDefault() {
-  try {
-    return parseFastSetting((await readFile(defaultPath(), "utf8")).trim());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
+  return parseFastSetting(await readDefaultFile(DEFAULT_FILE));
 }
 
 export async function saveFastDefault(setting?: string) {
-  const path = defaultPath();
-  if (!setting) return rm(path, { force: true });
-  const temp = `${path}.${randomUUID()}`;
-  try {
-    await writeFile(temp, `${setting}\n`, { mode: 0o600, flag: "wx" });
-    await rename(temp, path);
-  } finally {
-    await rm(temp, { force: true });
-  }
+  return saveDefaultFile(DEFAULT_FILE, setting || undefined);
 }

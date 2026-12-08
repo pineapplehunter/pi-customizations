@@ -34,10 +34,10 @@ and normal chat transport rather than the search endpoint.
 
 ## Activate from a host terminal
 
-1. After review, apply the NixOS/Home Manager change containing `codex_search.mts`
-   and the broker wiring. Start `pi-codex-host.socket` if not active, restart
-   `pi-codex-host.service` if running an old build, and make sure the desired
-   host account is configured. Update `pi-customizations` normally.
+1. Apply the host broker configuration and update `pi-customizations` together.
+   Make sure the desired host account is configured. Start
+   `pi-codex-host.socket` if it is not active, and restart
+   `pi-codex-host.service` after updating the broker.
 2. Install the exact public npm release into a **dedicated**, sandbox-visible
    prefix. Do not patch the Pi-managed npm copy or Nix store. From the
    customizations checkout, with Node (22.19+) and GNU patch:
@@ -62,9 +62,9 @@ and normal chat transport rather than the search endpoint.
    Disabling rather than deleting the npm declaration avoids `pi-update`
    re-enabling it. Disable any extra declaration of that original extension in
    project settings too. Restart plain `pi`, select a `codex-host` model, and
-   set `/codex-route` as desired. `openai` remains the search-provider name in
-   tool parameters and results. If needed, remove a stale `openaiSearchModel`
-   or other old search preference so the new configuration can take effect.
+   set `/codex-route` as desired. Use `openai` as the search-provider name in
+   tool parameters. If you set `openaiSearchModel`, use an ID from the host
+   catalog.
 
 To roll back, remove the local package entry, restore the npm entry's original
 filters, remove any explicit `codex-host` search provider setting, and restart
@@ -92,7 +92,7 @@ Pi. No account login changes are needed.
 
 ## Offline coverage
 
-Run `node --test nixos-config/home/pi-coding-agent/pineapplehunter/wrapper/codex_search.test.mjs`
+Run `node --test nixos-config/home/pi-coding-agent/codex/codex_search.test.mjs`
 in the combined workspace for the mocked broker and public SSE shape. For a
 full extension wiring check using the prepared npm prefix, run:
 

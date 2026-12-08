@@ -18,10 +18,6 @@ async function load(): Promise<Config> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { defaultProfile: "", profiles: {} };
     throw error;
   }
-  // Keep the old single-model configuration until the user saves a preset.
-  if (typeof value?.model === "string") {
-    value = { defaultProfile: "legacy", profiles: { legacy: { model: value.model, thinkingLevel: value.thinkingLevel ?? "off" } } };
-  }
   if (!value || typeof value.defaultProfile !== "string" || !value.profiles || typeof value.profiles !== "object" || Array.isArray(value.profiles)) {
     throw new Error(`Invalid ${settingsPath}`);
   }
@@ -61,10 +57,10 @@ async function selectModel(ctx: ExtensionContext, name: string, current?: string
     const border = new DynamicBorder((text) => theme.fg("accent", text));
     let filtered = models;
     let visible = 0;
-    let list: SelectList;
+    const visibleRows = () => Math.max(1, Math.min(10, tui.terminal.rows - 7));
     const buildList = () => {
-      visible = Math.max(1, Math.min(10, tui.terminal.rows - 7));
-      list = new SelectList(filtered, visible, {
+      visible = visibleRows();
+      const list = new SelectList(filtered, visible, {
         selectedPrefix: (text) => theme.fg("accent", text),
         selectedText: (text) => theme.fg("accent", text),
         description: (text) => theme.fg("muted", text),
@@ -73,16 +69,17 @@ async function selectModel(ctx: ExtensionContext, name: string, current?: string
       });
       list.onSelect = (item) => done(item.value);
       list.onCancel = () => done(undefined);
+      return list;
     };
-    buildList();
+    let list = buildList();
     list.setSelectedIndex(Math.max(0, models.findIndex((model) => model.value === current)));
     return {
       get focused() { return input.focused; },
       set focused(value: boolean) { input.focused = value; },
       render(width: number) {
-        if (visible !== Math.max(1, Math.min(10, tui.terminal.rows - 7))) {
+        if (visible !== visibleRows()) {
           const selected = list.getSelectedItem()?.value;
-          buildList();
+          list = buildList();
           list.setSelectedIndex(Math.max(0, filtered.findIndex((model) => model.value === selected)));
         }
         return [
@@ -101,7 +98,7 @@ async function selectModel(ctx: ExtensionContext, name: string, current?: string
         } else {
           input.handleInput(data);
           filtered = fuzzyFilter(models, input.getValue(), (model) => model.search);
-          buildList();
+          list = buildList();
         }
         tui.requestRender();
       },

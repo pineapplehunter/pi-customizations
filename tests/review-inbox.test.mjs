@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once, on } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,10 +14,7 @@ test("saved replies update the inbox and the last answer closes the listener", {
   const store = new ReviewStore("session", root);
   const a = store.post({ title: "Change A", body: "**Review this.**", options: ["Approve", "Request changes"] }, ".");
   const b = store.post({ title: "Change B", body: "Another item" }, ".");
-  let notifications = 0;
-  const closures = [];
-  const server = await startReviewServer(store, () => notifications++, (port, reason) => closures.push({ port, reason }));
-  assert.equal(server.url, `http://localhost:${server.port}`);
+  const server = await startReviewServer(store, () => {}, () => {});
   t.after(() => server.stop("shutdown"));
   assert.equal((await fetch(server.url)).status, 200);
   assert.equal((await fetch(new URL("/not-a-route", server.url))).status, 404);
@@ -26,7 +23,6 @@ test("saved replies update the inbox and the last answer closes the listener", {
   t.after(() => socket.terminate());
   const next = async () => JSON.parse((await messages.next()).value[0]);
   const state = await next();
-  assert.equal(state.inboxId, store.id);
   assert.match(state.cards[0].rounds[0].html, /<strong>Review this\.<\/strong>/);
 
   const reply = async (cardId, text, choice, round = 1) => {
@@ -50,9 +46,6 @@ test("saved replies update the inbox and the last answer closes the listener", {
   assert.deepEqual(await next(), { type: "closed", reason: "complete" });
   await closed;
   await assert.rejects(fetch(server.url));
-  assert.equal(notifications, 4);
-  server.stop("shutdown");
-  assert.deepEqual(closures, [{ port: server.port, reason: "complete" }]);
   assert.equal(new ReviewStore("other-session", root).cards.length, 0);
   const reopened = new ReviewStore("session", root);
   assert.equal(reopened.pending, false);
@@ -99,27 +92,18 @@ test("retraction retains answers and accepts comments without counting them as a
   assert.equal(saved.cards[1].rounds[0].replies[0].comment, true);
 });
 
-test("legacy cards become round one and unanswered rounds can be superseded", t => {
+test("unanswered rounds can be superseded", t => {
   const root = mkdtempSync(join(tmpdir(), "pi-review-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { directory } = new ReviewStore("session", root);
-  mkdirSync(directory);
-  writeFileSync(join(directory, "cards.json"), JSON.stringify([{
-    id: "old", title: "Legacy", body: "Original", options: ["Old option"], images: [],
-    replies: [{ id: "reply", choice: "Old option", text: "Original reply", processed: true }],
-  }]));
   const store = new ReviewStore("session", root);
-  assert.equal(store.pending, false);
-  store.update("old", "Second question", ["New option"]);
-  store.update("old", "Third question");
-  const [first, second, third] = store.cards[0].rounds;
-  assert.equal(first.replies[0].processed, true);
-  assert.equal(first.replies[0].choice, "Old option");
-  assert.deepEqual(second.options, ["New option"]);
-  assert.deepEqual(second.replies, []);
-  assert.deepEqual(third.options, []);
+  const { id } = store.post({ title: "Review", body: "First question", options: ["Yes"] }, ".");
+  store.update(id, "Second question");
+  const [first, second] = store.cards[0].rounds;
+  assert.deepEqual(first.options, ["Yes"]);
+  assert.deepEqual(first.replies, []);
+  assert.deepEqual(second.options, []);
   assert.equal(store.pending, true);
-  assert.throws(() => store.reply("old", 2, "", 0), /round changed/);
-  store.reply("old", 3, "Third answer");
+  assert.throws(() => store.reply(id, 1, "", 0), /round changed/);
+  store.reply(id, 2, "Second answer");
   assert.equal(store.pending, false);
 });

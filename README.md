@@ -89,9 +89,11 @@ prompt. Running jobs, queued jobs in a running group, and undelivered or
 unprocessed completions with notifications enabled defer the repeat. Pueue
 delivers results as usual; the loop checks again after the agent handles them.
 If the queue cannot be checked, the loop stops with a warning. Without Pueue,
-the loop runs normally. The agent can call `stop_loop` when the task is done,
-or you can use `/loop off`. Aborting a run,
-changing sessions or branches, or reloading also disarms the loop.
+the loop runs normally. When the agent calls `stop_loop` to disarm a loop,
+it provides a `progress` summary of what was accomplished since the task began.
+Pi shows a stop notification and sends the summary to Discord if the
+`notifications` MCP tool is available. You can stop the loop yourself with `/loop off`.
+Aborting a run, changing sessions or branches, or reloading also disarms the loop.
 
 The [Git status extension](extensions/git-status.ts) uses a custom footer to put
 plain-text counts next to the branch, e.g. `~/src/project (main !2 ?1)`. It shows

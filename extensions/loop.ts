@@ -2,6 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { privateQueueBlocksRepeat } from "./pueue-tool/daemon.ts";
 
+const NOTIFY_TOOL = "mcp__notifications__notify";
+
 export default function (pi: ExtensionAPI) {
   let prompt: string | undefined;
   let revision = 0;
@@ -33,10 +35,29 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "stop_loop",
     label: "Stop loop",
-    description: "Stop the user's armed repeat prompt when the main task is finished. Does not cancel running jobs or end the current turn.",
-    parameters: Type.Object({}),
-    async execute(_id, _params, _signal, _update, ctx) {
-      return { content: [{ type: "text", text: stop(ctx) }], details: {} };
+    description: "Stop the user's armed repeat prompt when the main task is finished and notify the user (with a progress summary on Discord when configured). Does not cancel running jobs or end the current turn.",
+    parameters: Type.Object({
+      progress: Type.String({
+        minLength: 1,
+        maxLength: 4096,
+        description: "A concise Markdown summary of what was accomplished since the task began, covering all loop iterations rather than just the latest one. This is sent to Discord.",
+      }),
+    }),
+    reachesTools: () => [NOTIFY_TOOL],
+    async execute(_id, { progress }, _signal, _update, ctx) {
+      const wasArmed = prompt !== undefined;
+      let text = stop(ctx);
+      if (wasArmed) {
+        if (ctx.hasUI) ctx.ui.notify(text, "info");
+        if (ctx.tools.some((tool) => tool.name === NOTIFY_TOOL)) {
+          const result = await ctx.executeTool(NOTIFY_TOOL, {
+            title: "Loop stopped",
+            content: progress,
+          });
+          text += result.isError ? " Discord notification failed." : " Discord notification sent.";
+        }
+      }
+      return { content: [{ type: "text", text }], details: {} };
     },
   });
 

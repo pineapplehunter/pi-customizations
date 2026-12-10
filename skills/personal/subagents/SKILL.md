@@ -36,18 +36,20 @@ than assuming ordinary Pi provides these integrations. The authoritative
   state-root overrides exist. State is `/tmp/pi-subagent-state/SESSION_ID`.
 - **Do not use `--no-inherit-resources` by default.** Keep normal discovery for
   implementation, debugging, and project reviews. Use the flag only when an
-  inherited tool, extension, or skill would interfere with the objective—for
-  example, when testing Pi's own tools in isolation or reviewing a skill without
-  first loading it. The flag disables extension/skill discovery. The
-  launcher explicitly loads the installed Pueue core and subagent adapter, and
+  inherited tool, extension, skill, or shared file would interfere with the
+  objective—for example, when testing Pi's tools in isolation or reviewing a
+  skill without loading it. The flag disables extension/skill discovery and
+  omits the `/run/pi-shared` mount. The launcher explicitly loads the installed
+  Pueue core and subagent adapter, and
   the host Codex provider for `codex-host/...` presets. Pi built-ins, tools,
   auth, settings, prompts, themes, and package resolution are unchanged.
   Repeat it on resume;
   existing history is not erased. Use fresh sessions for clean-reference tests.
 - SIMA: one brief with common requirements/named jobs, independent copies/sessions,
   each assigned one job via `--context 'Execute only JOB.'`/`-c` (literal system
-  text, not a file). No shared mutable state/synchronized execution or shell `&`.
-  Unrelated contexts may use separate briefs. Dependencies need waves: copy
+  text, not a file). Keep task state and outputs in the separate workspaces;
+  no synchronized execution or shell `&`. Unrelated contexts may use separate
+  briefs. Dependencies need waves: copy
   accepted earlier results into later workspaces.
 - Configure named model/thinking presets with `/subagents` in the parent UI.
   Presets are stored in `$PI_CODING_AGENT_DIR/subagents.json`.
@@ -150,8 +152,9 @@ usable report. For failed tasks or missing/incomplete reports, start with
 ## Child environment/report
 
 Children inherit PATH/env/API keys/proxies/auth; extensions/skills load by default.
-`--no-inherit-resources` changes loading, not mounts. `~/.pi` and custom agent
-directories use temporary writable overlays: settings/OAuth changes vanish,
+The writable `/run/pi-shared` mount, when present, is live and persistent; see
+`/run/pi-shared/AGENTS.md`. `~/.pi` and custom agent directories instead use
+temporary writable overlays: settings/OAuth changes vanish,
 never reach the parent. Do not edit parent resources to repair children. Nix-store
 targets are immutable: replace links with copies inside the child overlay to edit.
 Trusted project, shared Nix store/daemon/network permit builds/`nix develop`;

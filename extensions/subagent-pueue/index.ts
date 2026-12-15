@@ -24,10 +24,10 @@ export default function (pi: ExtensionAPI) {
       const match = task.group === "subagent" && task.label?.match(/^subagent:([^:]+):(.+)$/);
       if (!match) return;
       const summary = event.content.split("  \n", 1)[0].replace(JSON.stringify(task.label), JSON.stringify(match[2]));
-      const name = `'${match[2].replaceAll("'", "'\\''")}'`;
-      const resume = `pi-subagent ${name} WORKSPACE FOLLOW_UP_FILE --resume ${match[1]}`;
+      const directory = `/tmp/pi-subagent-state/${match[1]}`;
+      const resume = inlineCode("pi-subagent NAME WORKSPACE FOLLOW_UP_FILE --resume");
       event.summary = summary;
-      event.content = `${summary}  \nRead ${inlineCode(`/tmp/pi-subagent-state/${match[1]}/response.md`)}; on failure inspect ${inlineCode(`pueue log ${task.id}`)}.  \nResume with ${inlineCode(resume)} (repeat original context and resource options). Remove the workspace when no longer needed; retain session state if you may resume.`;
+      event.content = `${summary}  \nRead ${inlineCode(`${directory}/response.md`)}; on failure inspect ${inlineCode(`pueue log ${task.id}`)}.  \nResume with ${resume}. Keep the workspace and session state if you may resume.`;
     }),
     pi.events.on("pueue:format-log", (data) => {
       const event = data as LogFormat;

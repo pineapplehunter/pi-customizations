@@ -30,17 +30,21 @@ under `/tmp/pi-review-<uid>/` until the OS cleans it up. Use one Pi process per
 conversation. `/review-clear` confirms before deleting that conversation's
 cards, replies, and copied images. It doesn't alter the chat transcript.
 
-The TypeScript server runs inside the Pi process, not as a separate daemon,
-and listens only on `127.0.0.1`. Pi shows the port in the transcript when the
-server opens or closes. Open `http://localhost:PORT` in your browser; there is
-no login or access token. The conversation keeps the same port across server
-stops, inbox clears, and Pi restarts while its `/tmp` state exists. If another
-process takes that port while the server is stopped, free it and try again.
-For a remote Pi session, forward the displayed port
-(replace `PORT` and `HOST`), then open the same URL in your local browser:
+The server runs inside Pi and has no login or access token. Use the URL Pi
+returns. In ordinary Pi it listens only on IPv4 localhost. In the NixOS
+network sandbox, top-level Pi publishes the inbox through its networking
+broker on a host-only `127.77.x.y` address and removes the forward when the
+inbox stops. Subagents cannot publish their own inbox.
+
+The conversation keeps the same port across server stops, inbox clears, and
+Pi restarts while its `/tmp` state exists. A new sandbox can have a different
+IP, so use the newly reported URL after restarting Pi. If another process
+takes the port, free it and try again. For a remote Pi session, forward the
+returned address and port, then open the same URL in your local browser
+(use `127.0.0.1` for the unsandboxed localhost URL):
 
 ```sh
-ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT HOST
+ssh -N -L IP:PORT:IP:PORT HOST
 ```
 
 Run `pi-update --local /path/to/pi-customizations` and restart Pi. The updater

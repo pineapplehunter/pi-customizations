@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once, on } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -65,6 +66,48 @@ test("saved replies update the inbox and the last answer closes the listener", {
   const reconnected = JSON.parse((await once(client, "message"))[0]);
   assert.equal(reconnected.inboxId, state.inboxId);
   assert.equal(reconnected.cards[0].title, "Next round");
+});
+
+test("forwarded inbox uses the broker URL and closes its forward after the last reply", { timeout: 5_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-review-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new ReviewStore("session", root);
+  const card = store.post({ title: "Verify preview", body: "" }, ".");
+  const calls = [];
+  const server = await startReviewServer(store, () => {}, () => {}, async (operation, port) => {
+    calls.push([operation, port]);
+    return `http://127.77.12.34:${port}`;
+  });
+  t.after(() => server.stop("shutdown"));
+  assert.equal(server.url, `http://127.77.12.34:${server.port}`);
+  const local = `http://127.0.0.1:${server.port}`;
+  const host = new URL(server.url).host;
+  assert.equal((await fetch(local)).status, 404);
+  const page = await new Promise((resolve, reject) => {
+    get(local, { headers: { Host: host } }, response => {
+      response.resume();
+      resolve(response);
+    }).on("error", reject);
+  });
+  assert.equal(page.statusCode, 200);
+  assert.ok(page.headers["content-security-policy"].includes(`ws://${host};`));
+  const rejected = new WebSocket(new URL("socket", local), {
+    headers: { Host: host }, origin: "http://example.test",
+  });
+  const [error] = await once(rejected, "error");
+  assert.match(error.message, /403/);
+  const socket = new WebSocket(new URL("socket", local), {
+    headers: { Host: host }, origin: server.url,
+  });
+  t.after(() => socket.terminate());
+  const messages = on(socket, "message");
+  await messages.next();
+  const closed = once(socket, "close");
+  socket.send(JSON.stringify({ type: "reply", cardId: card.id, round: 1, text: "Done" }));
+  await closed;
+  await messages.return();
+  assert.deepEqual(calls, [["open", server.port], ["close", server.port]]);
+  assert.equal(store.pending, false);
 });
 
 test("retraction retains answers and accepts comments without counting them as answers", t => {

@@ -16,7 +16,7 @@ const closeLabels: Record<CloseReason, string> = {
   cleared: "inbox cleared",
   shutdown: "Pi session ended",
 };
-type Inbox = { store: ReviewStore; queued: Set<string>; opening?: Promise<ReviewServer> };
+type Inbox = { store: ReviewStore; queued: Set<string>; opening?: Promise<ReviewServer>; closing?: Promise<void> };
 
 export default function (pi: ExtensionAPI) {
   let inbox: Inbox | undefined;
@@ -31,6 +31,7 @@ export default function (pi: ExtensionAPI) {
 
   const getInbox = (ctx: ExtensionContext) => {
     if (ctx.mode !== "tui" && ctx.mode !== "rpc") throw new Error("The review inbox needs a running interactive or RPC Pi session.");
+    if (process.env.PI_SUBAGENT_ROLE === "child") throw new Error("Use the review inbox from the parent Pi session.");
     return inbox ??= { store: new ReviewStore(ctx.sessionManager.getSessionId()), queued: new Set() };
   };
 
@@ -58,11 +59,18 @@ export default function (pi: ExtensionAPI) {
 
   async function publish(current: Inbox, ctx: ExtensionContext) {
     if (!current.store.pending) return;
-    const opening = current.opening ??= startReviewServer(current.store, () => deliver(current, ctx), (port, reason) => {
-      if (reason === "complete" || reason === "resolved") current.opening = undefined;
-      showStatus(ctx, `Closed server on port ${port} (${closeLabels[reason]}).`);
-    }).then(server => {
-      showStatus(ctx, `Opened server on port ${server.port}.`);
+    const opening = current.opening ??= Promise.resolve(current.closing).then(() => startReviewServer(
+      current.store,
+      () => deliver(current, ctx),
+      (port, reason, closed) => {
+        current.closing = closed.catch(error => {
+          ctx.ui.notify(`Could not remove the review inbox port forward: ${String(error)}`, "error");
+        });
+        if (reason === "complete" || reason === "resolved") current.opening = undefined;
+        showStatus(ctx, `Closed server on port ${port} (${closeLabels[reason]}).`);
+      },
+    )).then(server => {
+      showStatus(ctx, `Opened at ${server.url}.`);
       return server;
     });
     try {
@@ -82,6 +90,7 @@ export default function (pi: ExtensionAPI) {
     const server = await opening?.catch(() => undefined);
     if (reason === "cleared") server?.publish();
     server?.stop(reason);
+    await current.closing;
   }
 
   pi.on("context", event => {
@@ -162,7 +171,10 @@ export default function (pi: ExtensionAPI) {
       const server = await opening?.catch(() => undefined);
       if (server && current.opening === opening) {
         server.publish();
-        if (!current.store.pending) server.stop("resolved");
+        if (!current.store.pending) {
+          server.stop("resolved");
+          await current.closing;
+        }
       }
       return { content: [{ type: "text", text: retracted ? `Retracted card ${card_id}.` : `Card ${card_id} was already retracted.` }], details: { cardId: card_id, retracted: true } };
     },

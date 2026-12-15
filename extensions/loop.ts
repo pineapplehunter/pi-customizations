@@ -3,32 +3,48 @@ import { Type } from "typebox";
 import { privateQueueBlocksRepeat } from "./pueue-tool/daemon.ts";
 
 const NOTIFY_TOOL = "mcp__notifications__notify";
+const USAGE = "/loop | /loop [--ignore-group <group>]… <prompt> | /loop off";
 
 export default function (pi: ExtensionAPI) {
-  let prompt: string | undefined;
-  let revision = 0;
+  let armed: { prompt: string; ignoredGroups: ReadonlySet<string> } | undefined;
 
   function stop(ctx: ExtensionContext) {
-    const wasArmed = prompt !== undefined;
-    revision++;
-    prompt = undefined;
+    const wasArmed = armed !== undefined;
+    armed = undefined;
     ctx.ui.setStatus("loop", undefined);
     return wasArmed ? "Loop stopped." : "No loop is armed.";
   }
 
   pi.registerCommand("loop", {
-    description: "Arm a prompt to repeat after the agent finishes: /loop <prompt> | /loop off",
+    description: `Show, arm, or stop the repeat prompt: ${USAGE}`,
     handler: async (args, ctx) => {
-      const value = args.trim();
-      if (value === "off") {
-        ctx.ui.notify(stop(ctx), "info");
-      } else if (value) {
-        revision++;
-        prompt = value;
-        ctx.ui.setStatus("loop", "loop: armed");
-      } else {
-        ctx.ui.notify("Usage: /loop <prompt> | /loop off", "info");
+      const usage = `Usage: ${USAGE}`;
+      let prompt = args.trim();
+      if (!prompt) {
+        ctx.ui.notify(armed ? `${usage}\n\nCurrent loop prompt:\n${armed.prompt}` : usage, "info");
+        return;
       }
+      if (prompt === "off") {
+        ctx.ui.notify(stop(ctx), "info");
+        return;
+      }
+
+      const ignoredGroups = new Set<string>();
+      while (/^--ignore-group(?:\s|$)/.test(prompt)) {
+        const option = /^--ignore-group\s+(\S+)(?:\s+|$)/.exec(prompt);
+        if (!option || option[1].startsWith("--")) {
+          ctx.ui.notify(usage, "info");
+          return;
+        }
+        ignoredGroups.add(option[1]);
+        prompt = prompt.slice(option[0].length);
+      }
+      if (!prompt) {
+        ctx.ui.notify(usage, "info");
+        return;
+      }
+      armed = { prompt, ignoredGroups };
+      ctx.ui.setStatus("loop", "loop: armed");
     },
   });
 
@@ -45,7 +61,7 @@ export default function (pi: ExtensionAPI) {
     }),
     reachesTools: () => [NOTIFY_TOOL],
     async execute(_id, { progress }, _signal, _update, ctx) {
-      const wasArmed = prompt !== undefined;
+      const wasArmed = armed !== undefined;
       let text = stop(ctx);
       if (wasArmed) {
         if (ctx.hasUI) ctx.ui.notify(text, "info");
@@ -62,27 +78,27 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("agent_settled", async (event, ctx) => {
-    if (!prompt) return;
+    const current = armed;
+    if (!current) return;
     if (event.aborted) { stop(ctx); return; }
     if (ctx.hasPendingMessages()) return;
-    const current = revision;
     let blocked: boolean;
     try {
-      blocked = await privateQueueBlocksRepeat();
+      blocked = await privateQueueBlocksRepeat(current.ignoredGroups);
     } catch (error) {
-      if (current === revision) {
+      if (current === armed) {
         stop(ctx);
         ctx.ui.notify(`Loop stopped: cannot check the private Pueue queue. ${String(error)}`, "warning");
       }
       return;
     }
-    if (current !== revision) return;
+    if (current !== armed) return;
     if (blocked) {
       ctx.ui.setStatus("loop", "loop: waiting for Pueue");
     } else {
       ctx.ui.setStatus("loop", "loop: armed");
       if (!ctx.hasPendingMessages()) {
-        pi.sendMessage({ customType: "loop-prompt", content: prompt, display: true }, { triggerTurn: true });
+        pi.sendMessage({ customType: "loop-prompt", content: current.prompt, display: true }, { triggerTurn: true });
       }
     }
   });

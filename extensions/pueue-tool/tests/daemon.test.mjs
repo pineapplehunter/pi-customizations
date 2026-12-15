@@ -19,15 +19,19 @@ test("private daemon starts once and cleans up", { skip: !available, timeout: 15
     assert.equal(JSON.parse(await pueue(runtime, ["status", "--json"])).groups.default.parallel_tasks, 1);
 
     assert.equal(await privateQueueBlocksRepeat(), false);
-    const id = (await pueue(runtime, ["add", "--print-task-id", "sleep 60"])).trim();
+    await pueue(runtime, ["group", "add", "monitor"]);
+    const ignoredGroups = new Set(["monitor"]);
+    const id = (await pueue(runtime, ["add", "--group", "monitor", "--print-task-id", "sleep 60"])).trim();
     await pueue(runtime, ["wait", "--status", "running", id]);
     runtime.paused = true; // Notification delivery isn't task execution.
     assert.equal(await privateQueueBlocksRepeat(), true);
+    assert.equal(await privateQueueBlocksRepeat(ignoredGroups), false);
     runtime.paused = false;
     await pueue(runtime, ["kill", id]);
     await pueue(runtime, ["wait", id]);
     const [done] = await queryTasks(runtime);
     assert.equal(await privateQueueBlocksRepeat(), true); // Don't race the completion turn.
+    assert.equal(await privateQueueBlocksRepeat(ignoredGroups), false);
     runtime.processed.add(taskKey(done));
     assert.equal(await privateQueueBlocksRepeat(), false);
   } finally { await stopDaemon(runtime); }

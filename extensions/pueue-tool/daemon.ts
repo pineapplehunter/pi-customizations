@@ -89,11 +89,12 @@ export function taskKey(task: Task): string | undefined {
 
 // Check at the point a repeat prompt would be sent. Don't create a queue or
 // attach to a parent process's queue when the Pueue extension isn't loaded.
-export async function privateQueueBlocksRepeat(): Promise<boolean> {
+export async function privateQueueBlocksRepeat(ignoredGroups?: ReadonlySet<string>): Promise<boolean> {
   const runtime = (globalThis as typeof globalThis & { [RUNTIME]?: Runtime })[RUNTIME];
   if (!runtime) return false;
   const { tasks, groups } = await queryStatus(runtime);
   return Object.values(tasks).some(task => {
+    if (ignoredGroups?.has(task.group)) return false;
     const state = typeof task.status === "string" ? task.status : Object.keys(task.status)[0];
     if (state === "Running") return true;
     if (state === "Queued") return groups[task.group]?.status === "Running";

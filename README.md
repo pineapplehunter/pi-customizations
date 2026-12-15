@@ -83,11 +83,20 @@ completion delivery/log browsing. The private
 See [Review inbox](extensions/review-inbox/README.md) for asynchronous browser Q&A,
 SSH forwarding, and the setup and development instructions.
 
-Use `/loop <prompt>` to arm a repeat prompt without starting a run. After the
-agent finishes, the loop checks Pi's private Pueue queue before sending another
-prompt. Running jobs, queued jobs in a running group, and undelivered or
-unprocessed completions with notifications enabled defer the repeat. Pueue
-delivers results as usual; the loop checks again after the agent handles them.
+Use `/loop <prompt>` to arm a repeat prompt without starting a run. Use `/loop`
+by itself to see usage and, if a loop is armed, its current prompt. This
+doesn't change the loop or start a run. After the agent finishes, the loop
+checks Pi's private Pueue queue before sending another prompt. Running jobs,
+queued jobs in a running group, and undelivered or unprocessed completions
+with notifications enabled defer the repeat. Pueue delivers results as usual;
+the loop checks again after the agent handles them.
+
+For a long-lived job, put it in a dedicated group (e.g. `pueue group add monitor`
+and `pueue add --group monitor -- '<monitor command>'`) and arm the loop with
+`/loop --ignore-group monitor <prompt>`. Repeat `--ignore-group <group>` to
+exclude multiple groups. This only changes what blocks that loop; Pueue
+notifications are unaffected.
+
 If the queue cannot be checked, the loop stops with a warning. Without Pueue,
 the loop runs normally. When the agent calls `stop_loop` to disarm a loop,
 it provides a `progress` summary of what was accomplished since the task began.

@@ -12,11 +12,10 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { FAST_ENV, fastIsActive, parseFastSetting, readFastDefault, saveFastDefault } from "./fast.js";
-import { installUsage, type Account } from "./usage.js";
-import { chooseRoute, ID, isRoute, readRouteDefault, ROUTES, saveRouteDefault, sessionRoute, type Route } from "./route.js";
+import { installUsage } from "./usage.js";
 
-type Catalog = { routes: Route[]; models: Model<Api>[]; warning?: string };
-const automaticRoute = (routes?: Route[]) => routes?.includes("auto") ? "auto" : routes?.[0];
+type Catalog = { ready: boolean; models: Model<Api>[]; warning?: string };
+const ID = "codex-host";
 const BASE = "http://codex-host.invalid"; // Never used as a network destination.
 const AUTH = { apiKey: "local-codex-broker" }; // Non-secret availability marker.
 const FAST_USAGE = "Usage: /fast or /fast default <on|off|YYYY-MM-DD> (expires at midnight UTC)";
@@ -61,10 +60,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return catalog;
   };
   const initial = await discover(undefined, false, process.env.PI_OFFLINE === undefined).catch(() => undefined);
-  let defaultRoute = await readRouteDefault().catch(() => undefined);
-  let route = defaultRoute ?? automaticRoute(initial?.routes);
-  let autoAccount: Account | undefined;
-  let sessionVersion = 0;
   const isSubagent = process.env.PI_SUBAGENT_ROLE === "child";
   // A child with no launch snapshot must not pick up a default the parent opted out of.
   let fastDefault = isSubagent
@@ -82,7 +77,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   };
   const publishFastSetting = () => {
     const setting = fastSetting();
-    // Shell launches snapshot this preference; the child checks its own model and route.
+    // Shell launches snapshot this preference; the child checks its own model.
     if (!isSubagent && setting && fastIsActive(setting)) process.env[FAST_ENV] = setting;
     else delete process.env[FAST_ENV];
   };
@@ -96,14 +91,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (model.id !== previousModel?.id || model.provider !== previousModel?.provider) await applyFastDefault(ctx);
   });
 
-  const clearAutoAccount = () => { autoAccount = undefined; sessionVersion++; };
   pi.on("session_start", async (_, ctx) => {
-    route = sessionRoute(ctx) ?? defaultRoute ?? automaticRoute(catalog?.routes);
-    clearAutoAccount();
     fastOverride = undefined;
     await applyFastDefault(ctx);
   });
-  pi.on("session_shutdown", () => { clearAutoAccount(); stopFast(); delete process.env[FAST_ENV]; });
+  pi.on("session_shutdown", () => { stopFast(); delete process.env[FAST_ENV]; });
   const call = async <T>(path: string, data: object, signal?: AbortSignal, timeoutMs = 12_000) => {
     const timeout = AbortSignal.timeout(timeoutMs);
     const res = await connect(socket, path, signal ? AbortSignal.any([timeout, signal]) : timeout, data);
@@ -111,24 +103,20 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (res.statusCode !== 200) throw new Error(result.error ?? "Codex broker request failed.");
     return result;
   };
-  const currentRoute = () => route ?? automaticRoute(catalog?.routes);
-  const updateUsage = installUsage(pi, call, currentRoute, () => autoAccount, fastEnabled);
+  const updateUsage = installUsage(pi, call, fastEnabled);
   async function enableFast(ctx: ExtensionContext, manual = false) {
     if (ctx.model?.provider !== ID) return ctx.ui.notify("Select a host Codex model to use /fast.", "info");
     if (fastCheck) return ctx.ui.notify("Checking Codex Fast capability.", "info");
-    const selected = currentRoute();
-    if (!selected) return ctx.ui.notify("No host Codex route is available.", "warning");
     const check = new AbortController();
     fastCheck = check;
     try {
-      const result = await call<{ account: Account; capability: "supported" | "unsupported" | "unknown" }>(
-        "/v1/fast", { model: ctx.model.id, route: selected }, check.signal, 18_000);
-      if (fastCheck !== check || currentRoute() !== selected) return;
+      const result = await call<{ capability: "supported" | "unsupported" | "unknown" }>(
+        "/v1/fast", { model: ctx.model.id }, check.signal, 18_000);
+      if (fastCheck !== check) return;
       if (result.capability !== "supported") {
-        const account = ROUTES[result.account];
         return ctx.ui.notify(result.capability === "unsupported"
-          ? `Codex ${account} does not advertise Fast for this model.`
-          : `Could not verify Fast on Codex ${account}. Fast remains off.`, "warning");
+          ? "Codex does not advertise Fast for this model."
+          : "Could not verify Codex Fast. Fast remains off.", "warning");
       }
       if (manual) {
         fastOverride = "on";
@@ -136,7 +124,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       } else if (!fastIsActive(fastSetting())) return;
       fastVerified = true;
       updateUsage();
-      ctx.ui.notify(`Codex Fast on (verified on ${ROUTES[result.account]}). Priority can use more quota.`, "info");
+      ctx.ui.notify("Codex Fast on. Priority can use more quota.", "info");
     } catch (error) {
       if (!check.signal.aborted) ctx.ui.notify(error instanceof Error ? error.message : "Could not verify Codex Fast.", "warning");
     } finally {
@@ -181,73 +169,24 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       }
     },
   });
-  pi.on("session_tree", async (_, ctx) => {
-    const next = sessionRoute(ctx) ?? defaultRoute ?? automaticRoute(catalog?.routes);
-    const changed = next !== route;
-    route = next;
-    clearAutoAccount();
-    if (changed) await applyFastDefault(ctx);
-    updateUsage();
-  });
-  pi.registerCommand("codex-route", {
-    description: "Choose the host Codex route for this session",
-    handler: async (args, ctx) => {
-      try {
-        const choices = (await discover(undefined, true)).routes.filter(isRoute);
-        if (!choices.length) return ctx.ui.notify("No Codex accounts are ready. Sign in with pi-codex-auth on the host.", "warning");
-        const input = args.trim().toLowerCase();
-        const selected = input ? choices.find((choice) => choice === input) : undefined;
-        if ((input && !selected) || (!input && ctx.mode !== "tui")) {
-          return ctx.ui.notify(`Usage: /codex-route ${choices.join(" | ")}`, "info");
-        }
-        const choice = selected ? { route: selected, save: false } :
-          await chooseRoute(ctx, choices, route, await readRouteDefault().catch(() => undefined));
-        if (!choice) return;
-        if (choice.save) {
-          await saveRouteDefault(choice.route);
-          defaultRoute = choice.route;
-        }
-        pi.appendEntry("codex-route", choice.route);
-        if (route !== choice.route) {
-          clearAutoAccount();
-          route = choice.route;
-          await applyFastDefault(ctx);
-        }
-        updateUsage();
-        ctx.ui.notify(choice.save ? `Codex route: ${ROUTES[route]} (saved as default)` :
-          `Codex route: ${ROUTES[route]} (this session)`, "info");
-      } catch (error) {
-        ctx.ui.notify(error instanceof Error ? error.message : "Could not select a Codex route.", "warning");
-      }
-    },
-  });
-
   pi.events.on("codex-host:web-search:v1", (event) => {
     const call = event as { query: string; model?: string; numResults?: number; recencyFilter?: string;
       domainFilter?: string[]; signal?: AbortSignal;
       reply: (result: Promise<{ answer: string; results: unknown[] }>) => void };
     if (typeof call?.reply !== "function") return;
     call.reply((async () => {
-      const version = sessionVersion;
-      const selected = route ?? automaticRoute((await discover(call.signal)).routes);
-      if (!selected) throw new Error("Codex search route unavailable. Use /codex-route or log in on the host.");
       const timeout = AbortSignal.timeout(65_000);
       const signal = call.signal ? AbortSignal.any([call.signal, timeout]) : timeout;
       let res: IncomingMessage;
       try {
-        res = await connect(socket, "/v1/search", signal, { route: selected, query: call.query, model: call.model,
+        res = await connect(socket, "/v1/search", signal, { query: call.query, model: call.model,
           numResults: call.numResults, recencyFilter: call.recencyFilter, domainFilter: call.domainFilter });
       } catch {
         call.signal?.throwIfAborted();
         throw new Error(timeout.aborted ? "Host Codex search timed out." : "Host Codex search socket unavailable.");
       }
-      const result = await readJson<{ account: Account; answer: string; results: unknown[]; error?: string }>(res);
+      const result = await readJson<{ answer: string; results: unknown[]; error?: string }>(res);
       if (res.statusCode !== 200) throw new Error(result.error ?? "Host Codex search failed.");
-      if (result.account !== "work" && result.account !== "personal") throw new Error("Invalid Codex search account.");
-      if (selected === "auto" && version === sessionVersion) {
-        autoAccount = result.account;
-        updateUsage();
-      }
       return { answer: result.answer, results: result.results };
     })());
   });
@@ -255,17 +194,10 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   type ChatOptions = SimpleStreamOptions | ModelsApiStreamOptions<Api>;
   const run = (model: Model<Api>, context: TranscriptContext, options?: ChatOptions, full = false) =>
     lazyStream(model, async () => {
-      const version = sessionVersion;
       const tier = full && options && "serviceTier" in options ? options.serviceTier : undefined;
       const fastRequested = fastEnabled() || tier === "priority";
-      const selectedRoute = route;
-      const available = await discover(options?.signal);
-      const selected = selectedRoute ?? automaticRoute(available.routes);
-      if (!selected || !available.routes.includes(selected)) {
-        throw new Error("Codex route unavailable. Use /codex-route or log in on the host.");
-      }
       const data = {
-        model: model.id, route: selected, messages: context.messages,
+        model: model.id, messages: context.messages,
         reasoning: options && "reasoning" in options ? options.reasoning : undefined,
         full: full || undefined,
         reasoningEffort: options && "reasoningEffort" in options ? options.reasoningEffort : undefined,
@@ -284,7 +216,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         throw new Error("Codex broker payload must be an object.");
       }
       const res = await connect(socket, "/v1/chat", options?.signal, {
-        ...(payload ?? data), route: selected, model: model.id, fast: fastRequested, serviceTier: tier,
+        ...(payload ?? data), model: model.id, fast: fastRequested, serviceTier: tier,
       });
       if (res.statusCode !== 200) {
         try {
@@ -302,16 +234,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
             const lines = pending.split("\n");
             pending = lines.pop()!;
             for (const line of lines) {
-              const event = JSON.parse(line) as AssistantMessageEvent | { type: "codex-account"; account: Account } | { type: "codex-status"; status: number };
+              const event = JSON.parse(line) as AssistantMessageEvent | { type: "codex-status"; status: number };
               if (event.type === "codex-status") {
                 await options?.onResponse?.({ status: event.status, headers: {} }, model);
-                continue;
-              }
-              if (event.type === "codex-account") {
-                if (selected === "auto" && version === sessionVersion) {
-                  autoAccount = event.account;
-                  updateUsage();
-                }
                 continue;
               }
               const message = event.type === "done" ? event.message : event.type === "error" ? event.error : event.partial;
@@ -330,7 +255,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const modelsFor = (list?: Catalog) => list?.models.map((model) => ({ ...model, provider: ID, baseUrl: BASE })) ?? [];
   let models = modelsFor(initial);
   const configured = async (signal?: AbortSignal) =>
-    (await discover(signal).catch(() => undefined))?.routes.length;
+    (await discover(signal).catch(() => undefined))?.ready;
   const provider: Provider = {
     id: ID, name: "Codex (host)", baseUrl: BASE,
     auth: { apiKey: {

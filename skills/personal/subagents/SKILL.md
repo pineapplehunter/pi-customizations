@@ -62,11 +62,8 @@ than assuming ordinary Pi provides these integrations. The authoritative
   explicitly select **Codex (host)** (`codex-host/<model>`) in `/subagents`.
   The launcher checks the parent's wrapper-provided Unix socket when queuing
   and again when starting the worker. Only the socket is mounted, not its
-  directory or host logins. A fresh child uses Auto if the broker offers it,
-  otherwise the available single-account route; it doesn't read the parent's
-  saved default or current session route. A resumed child can restore its own
-  saved route. Presets are not rewritten. Pass `--profile` to resume with a
-  different preset.
+  directory or host credentials. Presets are not rewritten. Pass `--profile`
+  to resume with a different preset.
 
 ## Examples
 

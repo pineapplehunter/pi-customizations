@@ -26,13 +26,13 @@ test("installed extension routes web_search, source_check, and summary without p
   let fail = false;
   const server = createServer(async (req, res) => {
     res.setHeader("Content-Type", "application/json");
-    if (req.url === "/v1/catalog") return res.end(JSON.stringify({ routes: ["work", "personal", "auto"], models: [model] }));
+    if (req.url === "/v1/catalog") return res.end(JSON.stringify({ ready: true, models: [model] }));
     assert.equal(req.url, "/v1/search");
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     calls.push(JSON.parse(Buffer.concat(chunks)));
     if (fail) { res.statusCode = 403; return res.end(JSON.stringify({ error: "Mock broker denial" })); }
-    res.end(JSON.stringify({ account: "work", answer: "Public example answer.", results: [
+    res.end(JSON.stringify({ answer: "Public example answer.", results: [
       { title: "Pi docs", url: "https://docs.example.org/manual", snippet: "Generated evidence.", snippetSource: "generated" },
     ] }));
   }).listen(join(dir, "broker.sock"));
@@ -85,14 +85,14 @@ test("installed extension routes web_search, source_check, and summary without p
       },
     },
   };
-  await commands.get("codex-route").handler("work", ctx);
   const execute = (name, params, context = ctx) => registered.get(name).execute("mock-call", params, undefined, undefined, context);
   const web = await execute("web_search", { query: "Public docs", domainFilter: ["docs.example.org"], recencyFilter: "week" });
   assert.match(JSON.stringify(web), /docs\.example\.org\/manual/);
   const check = await execute("source_check", { claim: "Example claim" });
   assert.equal(check.details.artifact.passages[0].origin, "provider_summary");
   assert.equal(check.details.artifact.sources[0].url, "https://docs.example.org/manual");
-  assert.deepEqual(calls.map((call) => call.route), ["work", "work"]);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((call) => !("route" in call) && !("account" in call)));
   assert.deepEqual(calls[0].domainFilter, ["docs.example.org"]);
   assert.equal(calls[0].recencyFilter, "week");
   const summary = await execute("web_search", { query: "Summarize", workflow: "auto-summary" });

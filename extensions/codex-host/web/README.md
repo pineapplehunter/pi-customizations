@@ -15,8 +15,7 @@ configured search routing retain their existing meaning. An unconfigured
 `auto` prefers the broker when selected; a broker failure is an error, not a
 retry against paid OpenAI. The standalone MCP build is unchanged.
 
-The request follows `/codex-route` (including Auto’s Personal reserve). The host
-chooses a model from its public Codex catalog; a supplied `model` or
+The host chooses a model from its Codex catalog; a supplied `model` or
 `openaiSearchModel` must match that catalog. `searchRouting.useCurrentModel`
 can select the active Codex model. The broker handles only hosted Responses
 `web_search`, not alpha/search or custom OpenAI endpoints. Recency is a prompt
@@ -35,7 +34,7 @@ and normal chat transport rather than the search endpoint.
 ## Activate from a host terminal
 
 1. Apply the host broker configuration and update `pi-customizations` together.
-   Make sure the desired host account is configured. Start
+   Sign in to Codex on the host. Start
    `pi-codex-host.socket` if it is not active, and restart
    `pi-codex-host.service` after updating the broker.
 2. Install the exact public npm release into a **dedicated**, sandbox-visible
@@ -61,8 +60,8 @@ and normal chat transport rather than the search endpoint.
 
    Disabling rather than deleting the npm declaration avoids `pi-update`
    re-enabling it. Disable any extra declaration of that original extension in
-   project settings too. Restart plain `pi`, select a `codex-host` model, and
-   set `/codex-route` as desired. Use `openai` as the search-provider name in
+   project settings too. Restart plain `pi` and select a `codex-host` model.
+   Use `openai` as the search-provider name in
    tool parameters. If you set `openaiSearchModel`, use an ID from the host
    catalog.
 

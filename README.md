@@ -67,8 +67,8 @@ executables exist; `/open-file` requires the separate host chooser;
 `/subagents` requires the host launcher and `PI_CODING_AGENT_DIR`. Pueue requires
 `pueue` and `pueued` on PATH; its standalone extension now initializes its own
 private daemon/config/callback on Linux and macOS. The `codex-host` provider
-requires the Nix-managed host broker. Use `/codex-route` to select Personal,
-Work, or Auto. `/fast` toggles priority for the current session. Use
+requires the Nix-managed host broker. `/fast` toggles priority for the
+current session. Use
 `/fast default YYYY-MM-DD` to enable it for all host Codex sessions using
 this Pi agent directory until midnight UTC at the **start** of that date.
 Use `/fast default on` for no expiry or `/fast default off` to remove the

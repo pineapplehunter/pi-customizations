@@ -13,12 +13,18 @@ function duration(minutes: number): string {
   return [days && `${days}d`, hours && `${hours}h`, rest && `${rest}m`].filter(Boolean).join(" ") || "0m";
 }
 
+function compactDuration(minutes: number): string {
+  if (minutes > 1440) return `${Math.floor(minutes / 1440)}d`;
+  if (minutes > 60) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.ceil(minutes)}m`;
+}
+
 function windowText(window: Window, compact = false): string {
-  const reset = (window.resetsAt ?? 0) - Date.now();
-  const countdown = reset > 0 ? ` ↻ ${duration(Math.ceil(reset / 60_000))}` : "";
+  const reset = ((window.resetsAt ?? 0) - Date.now()) / 60_000;
+  const countdown = reset > 0 ? ` ↻ ${compact ? compactDuration(reset) : duration(Math.ceil(reset))}` : "";
   const period = window.minutes === 10_080 ? (compact ? "wk" : "weekly") :
     window.minutes === undefined ? "limit" : duration(window.minutes);
-  return `${period} ${window.remaining.toFixed(0)}% left${countdown}`;
+  return `${period} ${window.remaining.toFixed(0)}%${compact ? "" : " left"}${countdown}`;
 }
 
 function statusWindows(windows: Window[], model: ExtensionContext["model"]): Window[] {
@@ -42,7 +48,7 @@ export function installUsage(pi: ExtensionAPI, call: BrokerCall, fastEnabled: ()
   function paint() {
     if (!ctx || ctx.mode !== "tui") return;
     if (!isCodex(ctx)) return ctx.ui.setStatus("codex-host-usage", undefined);
-    const fast = fastEnabled() ? " · Fast on" : "";
+    const fast = fastEnabled() ? " \uf0e7" : ""; // Nerd Fonts: Font Awesome bolt.
     const usage = sample?.usage;
     const windows = statusWindows(usage?.windows ?? [], ctx.model);
     const limits = windows.map((w) => windowText(w, true)).join(" · ");

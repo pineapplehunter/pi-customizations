@@ -9,6 +9,7 @@ import { registerLogViewer } from "./logs.ts";
 const MESSAGE_TYPE = "pueue-completion";
 const RECONCILE_MS = 10_000;
 const STATUS_KEY = "usage-pueue";
+const QUEUE_ICON = "\u{f0411}"; // Nerd Fonts: playlist play.
 
 function isRunning(task: Task): boolean {
   return task.status === "Running" || (typeof task.status === "object" && "Running" in task.status);
@@ -20,13 +21,13 @@ function runningStatus(tasks: Task[]): string | undefined {
     if (isRunning(task)) counts.set(task.group, (counts.get(task.group) ?? 0) + 1);
   }
   if (!counts.size) return undefined;
-  if (counts.size === 1 && counts.has("default")) return `pueue: ${counts.get("default")}`;
+  if (counts.size === 1 && counts.has("default")) return `${QUEUE_ICON} ${counts.get("default")}`;
   const groups = [...counts.entries()].sort(([left], [right]) => {
     if (left === "default") return -1;
     if (right === "default") return 1;
     return left.localeCompare(right);
   });
-  return `pueue: ${groups.map(([group, count]) => `${count}(${group})`).join(" ")}`;
+  return `${QUEUE_ICON} ${groups.map(([group, count]) => `${count}(${group})`).join(" ")}`;
 }
 
 export default function (pi: ExtensionAPI) {

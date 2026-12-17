@@ -104,13 +104,12 @@ Pi shows a stop notification and sends the summary to Discord if the
 `notifications` MCP tool is available. You can stop the loop yourself with `/loop off`.
 Aborting a run, changing sessions or branches, or reloading also disarms the loop.
 
-The [Git status extension](extensions/git-status.ts) shows counts on Pi’s
-bottom status row, e.g. `git: !2 ?1`, without replacing the default footer.
+The [Git status extension](extensions/git-status.ts) shows compact flags on
+Pi’s bottom status row, e.g. ` !?`, without replacing the default footer.
 It shows conflicts (`=`), staged changes (`+`), worktree edits (`!`), renames (`»`),
 deletions (`✘`), untracked entries (`?`), and locally known ahead (`⇡`) and
-behind (`⇣`) counts. Renames and deletions count as staged changes too if
-staged. Counts are hidden when there’s nothing to report. Requires Git 2.45 or
-later.
+behind (`⇣`) status. Staged renames and deletions also show `+`. The status is
+hidden when there’s nothing to report. Requires Git 2.45 or later.
 
 Two virtual skills link to upstream guidance instead of bundling it:
 

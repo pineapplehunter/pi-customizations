@@ -1,34 +1,35 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+const GIT_ICON = "\ue0a0"; // Powerline branch.
 const STATUS_ARGS = [
 	"--no-optional-locks", "--no-lazy-fetch", "status",
 	"--porcelain=v2", "--branch", "--ahead-behind", "--untracked-files=normal", "--renames",
 ];
 
 function formatStatus(stdout: string): string {
-	const counts = { "=": 0, "+": 0, "!": 0, "»": 0, "✘": 0, "?": 0, "⇡": 0, "⇣": 0 };
+	const flags = { "=": false, "+": false, "!": false, "»": false, "✘": false, "?": false, "⇡": false, "⇣": false };
 	for (const line of stdout.split("\n")) {
 		if (line.startsWith("1 ") || line.startsWith("2 ")) {
 			// Porcelain v2 quotes paths with newlines, so only the record prefix matters.
 			const index = line[2];
 			const worktree = line[3];
-			if (index !== ".") counts["+"]++;
-			if (worktree !== "." && worktree !== "R" && worktree !== "D") counts["!"]++;
-			if (index === "R" || worktree === "R") counts["»"]++;
-			if (index === "D" || worktree === "D") counts["✘"]++;
+			if (index !== ".") flags["+"] = true;
+			if (worktree !== "." && worktree !== "R" && worktree !== "D") flags["!"] = true;
+			if (index === "R" || worktree === "R") flags["»"] = true;
+			if (index === "D" || worktree === "D") flags["✘"] = true;
 		} else if (line.startsWith("u ")) {
-			counts["="]++;
+			flags["="] = true;
 		} else if (line.startsWith("? ")) {
-			counts["?"]++;
+			flags["?"] = true;
 		} else if (line.startsWith("# branch.ab ")) {
 			const match = /^# branch\.ab \+(\d+) -(\d+)$/.exec(line);
 			if (match) {
-				counts["⇡"] = Number(match[1]);
-				counts["⇣"] = Number(match[2]);
+				flags["⇡"] = Number(match[1]) > 0;
+				flags["⇣"] = Number(match[2]) > 0;
 			}
 		}
 	}
-	return Object.entries(counts).flatMap(([symbol, count]) => count ? [`${symbol}${count}`] : []).join(" ");
+	return Object.entries(flags).filter(([, present]) => present).map(([symbol]) => symbol).join("");
 }
 
 export default function (pi: ExtensionAPI) {
@@ -60,7 +61,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (!signal.aborted && status !== displayed) {
 				displayed = status;
-				ctx.ui.setStatus("git-status", status ? `git: ${status}` : undefined);
+				ctx.ui.setStatus("git-status", status ? `${GIT_ICON} ${status}` : undefined);
 			}
 		}
 

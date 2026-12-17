@@ -24,7 +24,7 @@ without nesting.
 - Record intended triggers, non-triggers, required outputs, critical safeguards,
   and current failures. Separate discovery, comprehension, and execution issues.
 - Make isolated version snapshots and a small experiment directory, normally
-  under `/tmp`. Retain quizzes, rubrics, input copies/hashes, launch JSON, reports,
+  under `/tmp`. Retain quizzes, rubrics, input copies/hashes, task IDs, reports,
   and a results table. Never modify a running worker's inputs.
 - Choose a bounded budget: normally a baseline, one or two shortening rounds,
   and a final holdout. Fix model/thinking with explicit launcher flags.
@@ -110,9 +110,9 @@ outcomes. State what was actually executed; do not claim planning as execution.
 
 Also pass the reference restriction as literal `--context` system guidance, the
 same for every version: this is an evaluation of the explicit workspace file,
-not a request to load the advertised installed skill. Save every launch JSON.
+not a request to load the advertised installed skill. Save every task ID.
 
-On completion, read `response_path` first. A usable report normally needs no
+On completion, read the report under the worker's `.subagent/` first. A usable report normally needs no
 `pueue log`; for failure or missing/incomplete output, start with
 `pueue log --lines 3 TASK_ID`, expanding only if needed. Do independent work and
 end your response when only workers remain; don't wait/poll.

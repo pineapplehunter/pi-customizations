@@ -29,11 +29,10 @@ than assuming ordinary Pi provides these integrations. The authoritative
   lockfiles, tests) with relative paths preserved; keep a baseline. No live
   checkout, hard links, or concurrent shared workspace. Launcher copies/merges
   no project files. **Task files** specify scope, constraints, output, verification.
-- `pi-subagent NAME WORKSPACE TASK_FILE` enqueues asynchronously. Save its JSON:
-  use `response_path` to read the report and `task_id` to inspect Pueue.
-  The launcher automatically saves the same JSON at `WORKSPACE/resume.json`.
-  Name is a label. `--run` is internal; no launcher status/cleanup commands or
-  state-root overrides exist. State is `/tmp/pi-subagent-state/SESSION_ID`.
+- `pi-subagent NAME WORKSPACE TASK_FILE` queues a task and prints its Pueue task
+  ID. The workspace must not already have `.subagent/`. The launcher keeps the
+  prompt snapshot, `resume.json`, session history, `response.md`, locks, and
+  scratch in `WORKSPACE/.subagent/`. The input task file stays where it is.
 - **Do not use `--no-inherit-resources` by default.** Keep normal discovery for
   implementation, debugging, and project reviews. Use the flag only when an
   inherited tool, extension, skill, or shared file would interfere with the
@@ -73,7 +72,7 @@ than assuming ordinary Pi provides these integrations. The authoritative
 
 From the original project root, adapt the example review targets to that
 project and run each whole block in **one Bash tool call**. Variables do not
-persist; retain the printed directory and read `resume.json` in each workspace.
+persist; retain the printed directory and task IDs.
 
 ### Single: launch-validation review
 
@@ -121,9 +120,8 @@ pi-subagent completion-review "$r/completion" "$r/task.md" \
   -c 'Execute only the Completion job.'
 ```
 
-After either example completes, read its `response_path` first; skip logs for a
-usable report. For failed tasks or missing/incomplete reports, start with
-`pueue log --lines 3 TASK_ID`, increasing `--lines` if needed.
+On success, read the report path shown in the completion message. For failed
+runs or missing/incomplete reports, start with `pueue log --lines 3 TASK_ID`.
 
 ## Results, resume, cleanup
 
@@ -133,21 +131,19 @@ usable report. For failed tasks or missing/incomplete reports, start with
   model run, or explicit failure/cancellation occurs. Inspect workers separately.
 - Require a nonempty report and verify findings/diffs/tests: success proves
   neither delivery nor correctness. Compare read-only workspaces with
-  `diff -qr --exclude=.git --exclude=resume.json BASE WORKSPACE`
-  (Git may refresh its index). Integrate selected changes, not `resume.json`
-  or entire workspace overwrites; run combined tests in the original project.
+  `diff -qr --exclude=.git --exclude=.subagent BASE WORKSPACE`
+  (Git may refresh its index). Integrate selected changes, not `.subagent/`
+  or entire workspace overwrites; test in the original project.
 - Run `pi-subagent NAME WORKSPACE FOLLOW_UP_FILE --resume` from the **same
   original cwd**. The follow-up file can be anywhere; the launcher reads
-  `WORKSPACE/resume.json`. Copy that file if preparing a replacement workspace.
-  **First verify that the task is terminal and native history exists.** The
-  JSON restores context and resource mode. Explain changed inputs so files are
-  reread. Archive results: turns replace the prompt and report. Each task keeps
-  its own Pueue log. Never alter active workspace/state or reuse
-  queued/running/locked sessions.
-- State survives parent Pi restart, not necessarily tmp cleanup. Before deletion,
-  stop active tasks and verify terminal status with `pueue status`; then
-  `rm -rf -- /tmp/pi-subagent-state/SESSION_ID` deletes history/logs/tmp, not Pueue
-  task records. Clean workspace/baseline separately after integration/follow-ups.
+  `WORKSPACE/.subagent/resume.json` automatically; no session ID is needed on
+  the command line. **First verify that the task is terminal and `.subagent/sessions/`
+  contains its history.** If replacing a finished workspace, move the whole
+  `.subagent/` directory. Archive the report before resuming: the next run
+  replaces it and the prompt snapshot. Never alter active state.
+- State survives parent Pi restart as long as the workspace survives. Before
+  deleting `.subagent/` or the workspace, verify terminal status with
+  `pueue status`. Pueue task records are separate.
 
 ## Child environment/report
 
@@ -163,6 +159,6 @@ private Pueue/`/tmp`; parent sessions/transcript hidden, not copied. Conversatio
 persist at `/run/pi-subagent/sessions`.
 
 Launcher supplies these mechanics separately: no nested subagents; after all
-results, write `/run/pi-subagent/response.md` with project-relative changed paths,
-test outcomes, and precise missing-input requests for parent follow-up. Parent
+results, write `/run/pi-subagent/response.md` with project-relative changed
+paths, test outcomes, and precise missing-input requests. Parent
 reads this report, not the ordinary final reply.

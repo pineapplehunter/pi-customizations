@@ -14,6 +14,7 @@ export interface CompletionFormat {
   task: Task;
   content: string;
   summary: string;
+  omitProcessHint?: boolean;
 }
 
 export interface LogFormat {

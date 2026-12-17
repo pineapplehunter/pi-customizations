@@ -83,9 +83,10 @@ export default function (pi: ExtensionAPI) {
       pi.events.emit("pueue:format-completion", presentation);
       return presentation;
     });
+    const hint = blocks.some((block) => !block.omitProcessHint) ? " Process these task results." : "";
     return {
       customType: MESSAGE_TYPE,
-      content: `${blocks.map((block) => block.content).join("\n\n")} Process these task results.`,
+      content: blocks.map((block) => block.content).join("\n\n") + hint,
       display: true,
       details: { queue: runtime!.directory, keys: tasks.map(taskKey), summary: blocks.map((block) => block.summary).join("\n\n") },
     };

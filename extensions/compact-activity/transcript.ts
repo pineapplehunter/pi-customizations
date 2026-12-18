@@ -1,6 +1,7 @@
 import type { AssistantMessage, NestedToolCalls } from "@earendil-works/pi-ai";
-import { CustomEditor, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type BeforeAgentStartCustomEvent, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, isKeyRelease, isKeyRepeat, type Component, type Container, type TUI } from "@earendil-works/pi-tui";
+import type { CompletionDetails } from "../pueue-tool/hooks.ts";
 import { filePath, filePreview, type FilePreview } from "./file-preview.ts";
 import { Activity, FRAME_COUNT, outputPreview, preview, type Output, type Row, type Status } from "./view.ts";
 
@@ -9,7 +10,7 @@ import { Activity, FRAME_COUNT, outputPreview, preview, type Output, type Row, t
 type Branch = Container & { children: Node[] };
 type Node = Component & { children?: Node[] };
 type Assistant = Node & { lastMessage?: AssistantMessage; contentContainer: Branch; messageId?: string; hideThinkingBlock: boolean };
-type Custom = Node & { messageId?: string; message?: { customType: string } };
+type Custom = Node & { messageId?: string; message?: BeforeAgentStartCustomEvent["message"] };
 type CallDetails = { id: string; name: string; status: string; args?: string; error?: string };
 type ToolResult = { content?: Output; isError?: boolean; nestedCalls?: NestedToolCalls; details?: unknown };
 type Tool = Node & {
@@ -33,6 +34,34 @@ function promptBoundary(node: Custom) {
 	// Replay lacks the live trigger flag. /loop always uses its message as a prompt.
 	if (kind === "CustomMessageComponent") return !!node.messageId && node.message?.customType === "loop-prompt";
 	return kind === "UserMessageComponent" || kind === "SkillInvocationMessageComponent";
+}
+
+// Only replace a whole native notice. Old sessions, partial batches and unknown
+// formats stay visible; neither the queue nor the Markdown is a source of job data.
+function completion(node: Custom) {
+	const message = node.message;
+	if (message?.customType !== "pueue-completion" || message.display !== true || typeof message.content !== "string") return;
+	const details = message.details as CompletionDetails | undefined;
+	const batch = details?.activity;
+	const keys = details?.keys;
+	if (typeof batch?.startsTurn !== "boolean" || !Array.isArray(batch.jobs) || !batch.jobs.length
+		|| !Array.isArray(keys) || keys.length !== batch.jobs.length || new Set(keys).size !== keys.length) return;
+	const rows: Row[] = [];
+	for (const [i, job] of batch.jobs.entries()) {
+		if (!Number.isSafeInteger(job?.id) || job.id < 0 || typeof keys[i] !== "string" || !keys[i]
+			|| typeof job.failed !== "boolean" || typeof job.label !== "string" || typeof job.detail !== "string") return;
+		const label = preview(job.label).replace(/\s+/g, " ");
+		if (!label || !preview(job.detail)) return;
+		rows.push({
+			id: `pueue:${node.messageId ?? message.timestamp}:${keys[i]}`, name: `(pueue) #${job.id} ${label}`,
+			status: job.failed ? "error" : "ok", job: job.detail,
+		});
+	}
+	// The optional batch-wide processing hint comes after all of the per-job blocks.
+	const hint = batch.hint ?? "";
+	if (typeof hint !== "string" || message.content !== batch.jobs.map((job) => job.detail).join("\n\n") + hint) return;
+	// Live triggers already have a marker. Replayed components carry the session entry ID.
+	return { rows, boundary: !!node.messageId && batch.startsTurn };
 }
 
 const WIDGET_KEY = "compact-activity-probe";
@@ -152,8 +181,8 @@ function toolRows(tool: Tool, live: Map<string, Nested> | undefined, busy: boole
 	if (!children.size) return [row];
 	const rows = [...children.values()];
 	if (row.status === "error" || (running && !rows.some((child) => child.status === "running"))) {
-		// The script's own failure or work between children matters, but does not count as another call.
-		rows.push({ ...row, scriptNotice: true });
+		// Count a failed script itself only if no completed child represents the call.
+		rows.push({ ...row, scriptNotice: rows.some((child) => child.status === "ok" || child.status === "error") });
 	} else if (row.status === "ok" && result?.content) {
 		const [first] = result.content;
 		const output = first?.type === "text" && SCRIPT_HEADER.exec(first.text)?.[1] === "completed"
@@ -203,7 +232,8 @@ export function attachTranscript(ctx: ExtensionContext) {
 	if (typeof ui.getFocusedComponent !== "function" || typeof ui.hasOverlay !== "function") return;
 	const repaint = () => ui.requestRender();
 	const states = new WeakMap<Node, Activity>();
-	const savedBoundaries = new WeakMap<Assistant, string | null>();
+	const savedBoundaries = new WeakMap<Node, string | null>();
+	const completions = new WeakMap<Node, ReturnType<typeof completion>>();
 	const childrenByRoot = new WeakMap<Tool, Map<string, Nested>>();
 	const files = new WeakMap<object, FilePreview | undefined>();
 	// Only for routing subsequent nested events to their codemode ancestor during the run.
@@ -223,16 +253,16 @@ export function attachTranscript(ctx: ExtensionContext) {
 		return current;
 	}
 
-	function userId(assistant: Assistant) {
-		if (!assistant.messageId) return null;
-		const cached = savedBoundaries.get(assistant);
+	function userId(node: Node & { messageId?: string }) {
+		if (!node.messageId) return;
+		const cached = savedBoundaries.get(node);
 		if (cached !== undefined) return cached;
-		let entry = ctx.sessionManager.getEntry(assistant.messageId);
+		let entry = ctx.sessionManager.getEntry(node.messageId);
 		while (entry && !(entry.type === "message" && entry.message.role === "user")) {
 			entry = entry.parentId ? ctx.sessionManager.getEntry(entry.parentId) : undefined;
 		}
 		const id = entry?.id ?? null;
-		savedBoundaries.set(assistant, id);
+		savedBoundaries.set(node, id);
 		return id;
 	}
 
@@ -245,7 +275,8 @@ export function attachTranscript(ctx: ExtensionContext) {
 		const restore: Array<() => void> = [];
 		let group: Group | undefined;
 		let anchor: Node | undefined;
-		let savedUser: string | null = null;
+		// null: saved turn before the first user prompt. undefined: no replay evidence yet.
+		let savedUser: string | null | undefined;
 		let round = 0;
 		latest = undefined;
 		const finish = (atTail = false) => {
@@ -267,20 +298,30 @@ export function attachTranscript(ctx: ExtensionContext) {
 		const ensureGroup = (key: Node) => group ??= { activity: state(anchor ?? key), rows: [], insertAt: projected.length };
 		try {
 			for (const node of original) {
-				if (markers.has(node) || promptBoundary(node)) {
+				if (name(node) === "CustomMessageComponent" && !completions.has(node)) completions.set(node, completion(node));
+				const batch = completions.get(node);
+				if (markers.has(node) || promptBoundary(node) || batch?.boundary) {
 					finish();
 					anchor = node;
-					savedUser = null;
+					savedUser = undefined;
 					round = 0;
-				} else if (isAssistant(node)) {
+				} else if (batch || isAssistant(node)) {
 					const id = userId(node);
 					// Saved image-only prompts have no native user component to split on.
-					if (id && savedUser && id !== savedUser) {
+					if (id !== undefined && savedUser !== undefined && id !== savedUser) {
 						finish();
 						anchor = node;
 						round = 0;
 					}
-					savedUser = id ?? savedUser;
+					if (id !== undefined) savedUser = id;
+				}
+				if (batch) {
+					const current = ensureGroup(node);
+					current.rows.push(...batch.rows);
+					current.insertAt = projected.length;
+					continue;
+				}
+				if (isAssistant(node)) {
 					const current = ensureGroup(node);
 					current.activity.setThinkingHidden(node.hideThinkingBlock);
 					appendThinking(current.rows, node.lastMessage, ++round);

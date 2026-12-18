@@ -105,10 +105,12 @@ Pi shows a stop notification and sends the summary to Discord if the
 Aborting a run, changing sessions or branches, or reloading also disarms the loop.
 
 [Compact Activity](extensions/compact-activity/) replaces `pi-compact-tools`
-with one inline **Activity** tree per prompt in Pi 1.10 when there are calls
-or thinking to show. It sits after any pre-tool commentary and before the
-final answer. While collapsed it shows running calls; expand it to see
-completed calls and available thinking from native session history.
+with one inline **Activity** tree per prompt in Pi 1.10 when there are
+calls, Pueue jobs or thoughts to show. It sits after any pre-tool commentary
+and before the final answer. The header counts completed calls, completed
+jobs and thoughts. A failure colors the corresponding count.
+While collapsed it shows running calls; expand it to see individual results
+and available thinking from native session history.
 In fullscreen, click any Activity header or row to toggle it.
 In either mode, Pi's tool-expand key (default **Ctrl+O**) or `/activity` toggles
 the latest tree; `/activity N` toggles its numbered row. The keyboard path
@@ -131,9 +133,14 @@ a recorded error excerpt). Saved write arguments can also supply a numbered
 preview. Hiding thinking in Pi closes open summaries; you can still reopen
 individual rows.
 
-Custom messages that start a run get their own tree live. Pi doesn't save
-whether a custom message started a run, so on replay only this package's
-`loop-prompt` is recognized as a custom prompt boundary. Other custom messages
+Pueue jobs appear where Pi processes their completion, not where it queued
+them. An idle completion starts a new tree; a completion during a run joins
+that tree. Expand a job for its saved notice, not the full log. Older or
+unrecognized notices keep Pi's native display.
+
+Custom messages that start a run get their own tree live. On replay, Activity
+recognizes `loop-prompt` and the trigger flag saved on new TUI Pueue notices.
+Pi doesn't otherwise record which custom messages started a run, so the rest
 stay in the surrounding prompt. Activity writes no session entries of its own.
 
 The [Git status extension](extensions/git-status.ts) shows compact flags on

@@ -17,6 +17,7 @@ export type Row = {
 	file?: FilePreview;
 	body?: () => string;
 	summary?: () => string;
+	job?: string;
 };
 
 // A bounded display preview, not a copy of the tool result. Never draw tool-supplied terminal controls.
@@ -98,7 +99,8 @@ export class Activity implements Component {
 		this.repaint();
 	}
 
-	private renderSummary(id: string, source: string, width: number) {
+	private renderMarkdown(row: Row, width: number) {
+		const { id, summary, job } = row;
 		const theme = this.theme;
 		if (this.markdownColors !== theme.colors) {
 			this.invalidate();
@@ -106,13 +108,13 @@ export class Activity implements Component {
 		}
 		let markdown = this.markdown.get(id);
 		if (!markdown) {
-			markdown = new Markdown("", 0, 0, getMarkdownTheme(), {
+			markdown = new Markdown("", 0, 0, getMarkdownTheme(), summary ? {
 				color: (text) => theme.fg("thinkingText", text),
 				italic: true,
-			});
+			} : { color: (text) => theme.fg("toolOutput", text) });
 			this.markdown.set(id, markdown);
 		}
-		markdown.setText(preview(source, true));
+		markdown.setText(preview(summary?.() ?? job ?? "", true));
 		return markdown.render(width);
 	}
 
@@ -126,16 +128,17 @@ export class Activity implements Component {
 	render(width: number): string[] {
 		this.targets = [];
 		const theme = this.theme;
-		const done = this.rows.filter((row) => !row.scriptNotice && (row.status === "ok" || row.status === "error")).length;
-		const failures = this.rows.filter((row) => !row.scriptNotice && row.status === "error").length;
-		const scriptFailed = this.rows.some((row) => row.name === "codemode" && !row.nested && row.status === "error");
-		const summaries = this.rows.filter((row) => !row.status).length;
-		const plural = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`;
+		const calls = this.rows.filter((row) => !row.job && !row.scriptNotice && (row.status === "ok" || row.status === "error"));
+		const jobs = this.rows.filter((row) => row.job);
+		const summaries = this.rows.filter((row) => row.summary).length;
+		const count = (n: number, label: string, failed = false) => {
+			const text = `${n} ${label}${n === 1 ? "" : "s"}`;
+			return n && (failed ? theme.fg("error", text) : text);
+		};
 		const counts = [
-			failures && theme.fg("error", plural(failures, "failure", "failures")),
-			scriptFailed && theme.fg("error", "codemode failed"),
-			done && plural(done, "call done", "calls done"),
-			summaries && plural(summaries, "thinking summary", "thinking summaries"),
+			count(calls.length, "call", this.rows.some((row) => !row.job && row.status === "error")),
+			count(jobs.length, "job", jobs.some((row) => row.status === "error")),
+			count(summaries, "thought"),
 		].filter(Boolean).join(" · ");
 		let dot = " ";
 		if (this.busy) {
@@ -171,8 +174,8 @@ export class Activity implements Component {
 			lines.push(rail + number + mark + label + unfinished + (snippet ? ` ${theme.fg("muted", preview(snippet).replace(/\s+/g, " "))}` : "") + stats);
 			if (this.details.has(row.id)) {
 				const prefix = theme.fg("dim", last ? "    " : " │  ");
-				if (row.summary) {
-					const detail = this.renderSummary(row.id, row.summary(), Math.max(1, width - 4));
+				if (row.summary || row.job) {
+					const detail = this.renderMarkdown(row, Math.max(1, width - 4));
 					for (const line of detail.slice(0, 40)) lines.push(prefix + line);
 					if (detail.length > 40) lines.push(prefix + theme.fg("dim", "…"));
 					continue;

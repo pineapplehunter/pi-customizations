@@ -53,8 +53,8 @@ starts fresh. If the daemon becomes unavailable, restart Pi.
 The shared `pi.events` bus provides these hooks:
 
 - `pueue:format-completion`: synchronously mutate `{task, content, summary}` before
-  the completion message is sent. Set `omitProcessHint` when the block already
-  tells the reader what to do.
+  the completion message is sent. Set `name` for a short activity label and
+  `omitProcessHint` when the block already tells the reader what to do.
 - `pueue:format-log`: synchronously mutate `{task, name, mode, parseLine?}`. A
   formatter is created per log source; `parseLine` processes complete lines.
   The viewer still supplies raw-output mode and bounded streaming.

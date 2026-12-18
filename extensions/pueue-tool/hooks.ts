@@ -14,7 +14,19 @@ export interface CompletionFormat {
   task: Task;
   content: string;
   summary: string;
+  name?: string;
   omitProcessHint?: boolean;
+}
+
+export interface CompletionDetails {
+  queue: string;
+  keys: string[];
+  summary: string;
+  activity?: {
+    startsTurn: boolean;
+    hint?: string;
+    jobs: { id: number; label: string; failed: boolean; detail: string }[];
+  };
 }
 
 export interface LogFormat {

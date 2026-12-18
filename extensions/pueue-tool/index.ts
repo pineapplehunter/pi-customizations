@@ -2,7 +2,7 @@ import { readdirSync, unlinkSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getRuntime, queryTasks, startDaemon, stopDaemon, taskKey, type Runtime } from "./daemon.ts";
-import { inlineCode, type CompletionFormat, type LogFormat, type QueueState, type Task } from "./hooks.ts";
+import { inlineCode, type CompletionDetails, type CompletionFormat, type LogFormat, type QueueState, type Task } from "./hooks.ts";
 import { parseInactivityTimeout } from "./inactivity.ts";
 import { registerLogViewer } from "./logs.ts";
 
@@ -39,6 +39,7 @@ export default function (pi: ExtensionAPI) {
   let generation = 0;
   let serial: Promise<unknown> = Promise.resolve();
   const included = new Set<string>();
+  const batches = new WeakSet<CompletionDetails>();
   let ready = false;
   let failure: string | undefined;
 
@@ -85,11 +86,27 @@ export default function (pi: ExtensionAPI) {
       return presentation;
     });
     const hint = blocks.some((block) => !block.omitProcessHint) ? " Process these task results." : "";
+    const details: CompletionDetails = {
+      queue: runtime!.directory, keys: tasks.map((task) => taskKey(task)!),
+      summary: blocks.map((block) => block.summary).join("\n\n"),
+    };
+    if (context?.mode === "tui") {
+      details.activity = {
+        startsTurn: false, hint,
+        jobs: blocks.map(({ task, name, content }) => ({
+          id: task.id,
+          label: (name || task.label || task.original_command || task.command).slice(0, 160),
+          failed: typeof task.status !== "object" || task.status.Done?.result !== "Success",
+          detail: content,
+        })),
+      };
+      batches.add(details);
+    }
     return {
       customType: MESSAGE_TYPE,
       content: blocks.map((block) => block.content).join("\n\n") + hint,
       display: true,
-      details: { queue: runtime!.directory, keys: tasks.map(taskKey), summary: blocks.map((block) => block.summary).join("\n\n") },
+      details,
     };
   }
 
@@ -212,6 +229,12 @@ export default function (pi: ExtensionAPI) {
   pi.on("before_agent_start", (event) => {
     ready = false;
     included.clear();
+    // Only an idle trigger reaches this hook. Pi retains our details object through
+    // delivery and persistence; steered and before-settle batches stay in the current turn.
+    if (event.messageType === "custom" && event.message.customType === MESSAGE_TYPE) {
+      const details = event.message.details as CompletionDetails;
+      if (batches.has(details) && details.activity) details.activity.startsTurn = true;
+    }
     if (runtime && event.messageType === "user" && !runtime.error) {
       runtime.paused = false;
       failure = undefined;
@@ -227,7 +250,7 @@ export default function (pi: ExtensionAPI) {
     if (!runtime) return;
     for (const message of event.messages) {
       if (message.role === "custom" && message.customType === MESSAGE_TYPE) {
-        const details = message.details as { queue?: string; keys: string[] };
+        const details = message.details as CompletionDetails;
         if (details.queue !== runtime.directory) continue;
         for (const key of details.keys) {
           if (!runtime.processed.has(key)) included.add(key);

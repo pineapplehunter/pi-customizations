@@ -54,6 +54,7 @@ export default function (pi: ExtensionAPI) {
       const detail = result !== "Success" ? "Inspect logs for detail."
         : hasResponse(worker.response) ? `Read ${inlineCode(worker.response)}.`
         : "Response was not found. inspect log or resume with `--resume`.";
+      event.name = worker.name;
       event.summary = summary;
       event.content = `${summary}  \n${detail}`;
       event.omitProcessHint = true;

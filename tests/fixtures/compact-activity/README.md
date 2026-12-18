@@ -33,7 +33,13 @@ finish and a tool-only follow-up completes. Completed labels disappear and
 counts update immediately. Visible prose clears the gap. A later tool-only run
 settles with its gap intact until the next prompt moves that tree into history.
 
-The fixture verifies a live nested edit in both modes and resumes a native session after deleting the directly edited/read/written files. It checks the stored edit's context, old-file numbers for removals and unchanged lines, new-file numbers for additions, and the row's change counts. It also checks read offset numbering and an unnumbered continuation notice, and write content from the saved arguments. The checks do not compare theme colors or animation frames.
+The fixture verifies a live nested edit in both modes and resumes a native session after deleting the directly edited/read/written files. It checks the stored edit's context, old-file numbers for removals and unchanged lines, new-file numbers for additions, and the row's change counts. It also checks read offset numbering and an unnumbered continuation notice, and write content from the saved arguments.
+
+A fresh session uses scripted Pueue notices (no daemon required) to exercise
+idle triggers, steering and before-settle continuation in Pi. It checks saved
+grouping, batch order, independent detail expansion, native fallback for old
+or malformed notices, unchanged model text, and error color spans on the
+calls and jobs counts.
 
 This does not exercise terminal-owned regular-mode scrollback, retries/abort,
 theme or width changes, or detached extensions.

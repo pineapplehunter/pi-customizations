@@ -56,7 +56,6 @@ They are local integrations, not forks of the Pi SDK or the GitHub CLI.
 `settings.json` also declares unmodified third-party packages:
 
 - `pi-web-access` (stock declaration; disabled when using the patched copy)
-- `pi-compact-tools`
 - [monotykamary/pi-double-esc](https://github.com/monotykamary/pi-double-esc)
 - [pineapplehunter/pi-remote-server](https://github.com/pineapplehunter/pi-remote-server)
 

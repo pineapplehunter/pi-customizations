@@ -104,6 +104,38 @@ Pi shows a stop notification and sends the summary to Discord if the
 `notifications` MCP tool is available. You can stop the loop yourself with `/loop off`.
 Aborting a run, changing sessions or branches, or reloading also disarms the loop.
 
+[Compact Activity](extensions/compact-activity/) replaces `pi-compact-tools`
+with one inline **Activity** tree per prompt in Pi 1.10 when there are calls
+or thinking to show. It sits after any pre-tool commentary and before the
+final answer. While collapsed it shows running calls; expand it to see
+completed calls and available thinking from native session history.
+In fullscreen, click any Activity header or row to toggle it.
+In either mode, Pi's tool-expand key (default **Ctrl+O**) or `/activity` toggles
+the latest tree; `/activity N` toggles its numbered row. The keyboard path
+always targets the latest tree, not the one you scrolled to. Regular mode
+leaves mouse input and scrollback to the terminal; use fullscreen to expand
+older trees in place. If you installed `pi-compact-tools` separately, disable
+it to avoid conflicting transcript hooks. Compact Activity was inspired by Dong
+Hyeong Lee’s [pi-compact-tools](https://github.com/nedleeds/pi-compact-tools),
+including its transcript integration approach and activity pulse.
+
+Finished calls disappear from the collapsed live list immediately. Blank
+space keeps the header steady until the next assistant text or prompt, up to
+one third of the terminal height. In regular mode, this does not reposition
+lines already in the terminal’s scrollback.
+
+Nested codemode calls appear alongside direct calls. If the script also prints
+or returns output, expand its separate `codemode output` row. Details show a
+bounded preview; resumed child output is unavailable unless Pi saved it (e.g.
+a recorded error excerpt). Saved write arguments can also supply a numbered
+preview. Hiding thinking in Pi closes open summaries; you can still reopen
+individual rows.
+
+Custom messages that start a run get their own tree live. Pi doesn't save
+whether a custom message started a run, so on replay only this package's
+`loop-prompt` is recognized as a custom prompt boundary. Other custom messages
+stay in the surrounding prompt. Activity writes no session entries of its own.
+
 The [Git status extension](extensions/git-status.ts) shows compact flags on
 Pi’s bottom status row, e.g. ` !?`, without replacing the default footer.
 It shows conflicts (`=`), staged changes (`+`), worktree edits (`!`), renames (`»`),

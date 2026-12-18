@@ -22,6 +22,11 @@ RAW = "SMOKE_FAST_RAW_RESULT"
 SCRIPT_OUTPUT = "SMOKE_SCRIPT_RESULT"
 WIDTH, HEIGHT = 120, 55
 EXPAND = b"\x0f"  # Pi 1.10's default app.tools.expand (Ctrl+O).
+# Pi 1.10's dark theme under the fixture's xterm-256color terminal.
+DIM, RED, RESET_FG = "\x1b[38;5;102m", "\x1b[38;5;174m", "\x1b[39m"
+COUNT = r"[1-9]\d* (?:calls?|jobs?|thoughts?)"
+COUNTS = rf"{COUNT}(?: · {COUNT})*"
+HEADER = re.compile(rf"(?:[▸▾] ⦁ Activity(?: · {COUNTS})?|{COUNTS})")
 # Only model Pi's text/erase/cursor operations; the fixture stays within the viewport.
 TOKENS = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[([0-?]*)([ -/]*)([@-~])|\x1b.|[\r\n\b]|[^\x00-\x1f]+")
 
@@ -125,7 +130,12 @@ class Pi:
 
 
 def activity(rows):
-    return [i for i, row in enumerate(rows) if re.search(r"\bActivity\b", row)]
+    return [i for i, row in enumerate(rows) if HEADER.fullmatch(row.strip())]
+
+
+def check_settled(pi, row, counts):
+    assert row.strip() == counts, row
+    assert f"{DIM}{counts}{RESET_FG}".encode() in pi.output, f"expected dim counts: {counts}"
 
 
 def row_of(rows, text):
@@ -185,12 +195,12 @@ def native(root, mode, executable):
         (root / f"{path}.release").unlink()
 
 
-def check_loop(rows):
+def check_loop(pi, rows):
     previous, current = activity(rows)[-2:]
     assert (0 <= row_of(rows, "SMOKE_LAST_PROMPT") < previous < row_of(rows, "SMOKE_LAST_AFTER")
             < row_of(rows, "SMOKE_LOOP_PROMPT") < current < row_of(rows, "SMOKE_LOOP_AFTER")), rows
     # Two failed scripts but only two child calls: one successful write and one cancelled read.
-    assert rows[current].strip().endswith("Activity · 2 calls"), rows
+    check_settled(pi, rows[current], "2 calls")
     assert "\n".join(rows[current:]).count("cancel-smoke.txt") == 1, rows
 
 
@@ -207,7 +217,9 @@ def check_activity(root, mode, executable, extension):
                        len(activity(rows)) == 1 and activity(rows)[0] < nested(rows, FAST) < nested(rows, SLOW)
                        < row_of(rows, "codemode output") and SCRIPT_OUTPUT not in text and RAW not in text)
         assert "Tool output:" not in "\n".join(rows), "Ctrl+O must not also toggle Pi's native expansion"
-        assert "5 calls · 1 thought" in rows[activity(rows)[0]], "the output row must not count as another call"
+        # The script output row must not count as another call, even with a failed child.
+        check_settled(pi, rows[activity(rows)[0]], "5 calls · 1 thought")
+        assert f"{RED}✗ {RESET_FG}".encode() in pi.output
         assert "+2 −1" in rows[row_of(rows, EDIT)]
         assert all(token not in "\n".join(rows) for token in ("DIRECT_OLD", "READ_SECOND", "WRITE_CONTENT"))
         toggle_detail(pi, rows, "codemode output")
@@ -250,6 +262,7 @@ def check_activity(root, mode, executable, extension):
                 < row_of(rows, "SMOKE_NEW_BEFORE") < activity(rows)[1] < nested(rows, FAST) < nested(rows, SLOW)
                 and "SMOKE_NEW_THINKING" not in text and not re.search(r"\bWorking\b", text))
         live_y = activity(rows)[1]
+        assert rows[live_y].strip() == "▸ ⦁ Activity · 1 thought", rows
         live_gap = space_below_activity(rows)
         assert live_gap == compact_gap + 2, (compact_gap, live_gap, rows)
         (root / f"{FAST}.release").touch()
@@ -265,13 +278,16 @@ def check_activity(root, mode, executable, extension):
         (root / "prose.release").touch()
         rows = pi.wait("post-tool answer starts streaming below Activity", lambda rows, text:
                        len(activity(rows)) == 2 and activity(rows)[1] < row_of(rows, "SMOKE_NEW_AFTER")
-                       and "⦁" in rows[activity(rows)[1]] and "SMOKE_NEW_END" not in text)
+                       and rows[activity(rows)[1]].strip() == "▸ ⦁ Activity · 3 calls · 2 thoughts"
+                       and "SMOKE_NEW_END" not in text)
         assert row_of(rows, "SMOKE_NEW_AFTER") - activity(rows)[1] == answer_gap, rows
         rows = pi.wait("settled answer stays below the same Activity", lambda rows, text:
                        len(activity(rows)) == 2 and "SMOKE_NEW_END" in text and
                        activity(rows)[0] < row_of(rows, "SMOKE_OLD_AFTER") < row_of(rows, "SMOKE_NEW_PROMPT")
                        < row_of(rows, "SMOKE_NEW_BEFORE") < activity(rows)[1] < row_of(rows, "SMOKE_NEW_AFTER")
-                       and "⦁" not in rows[activity(rows)[1]] and all(s not in text for s in (FAST, SLOW, SCRIPT_OUTPUT)))
+                       and rows[activity(rows)[1]].strip() == "3 calls · 2 thoughts"
+                       and all(s not in text for s in (FAST, SLOW, SCRIPT_OUTPUT)))
+        check_settled(pi, rows[activity(rows)[1]], "3 calls · 2 thoughts")
         assert row_of(rows, "SMOKE_NEW_AFTER") - activity(rows)[1] == answer_gap, rows
         pi.send(EXPAND)
         rows = pi.wait("completed live children without raw detail", lambda rows, text:
@@ -305,8 +321,8 @@ def check_activity(root, mode, executable, extension):
         quiet_gap = space_below_activity(rows)
         (root / f"{FAST}.release").touch()
         rows = pi.wait("run settles without visible prose or a stale label", lambda rows, text:
-                       "1 call · 1 thought" in rows[activity(rows)[-1]]
-                       and FAST not in text and "⦁" not in rows[activity(rows)[-1]] and "SMOKE_QUIET_THINKING" not in text)
+                       rows[activity(rows)[-1]].strip() == "1 call · 1 thought"
+                       and FAST not in text and "SMOKE_QUIET_THINKING" not in text)
         assert activity(rows)[-1] == quiet_y and space_below_activity(rows) == quiet_gap, rows
         pi.send(b"SMOKE_LAST_PROMPT\r")
         rows = pi.wait("next prompt releases prior space; thinking-only Activity precedes its answer", lambda rows, text:
@@ -314,12 +330,13 @@ def check_activity(root, mode, executable, extension):
         # One native spacer and one user box padding row, with no retained Activity slot.
         assert row_of(rows, "SMOKE_LAST_PROMPT") - activity(rows)[-2] == 3, rows
         assert row_of(rows, "SMOKE_LAST_PROMPT") < activity(rows)[-1] < row_of(rows, "SMOKE_LAST_AFTER"), rows
-        assert "Activity · 1 thought" in rows[activity(rows)[-1]] and "SMOKE_THINK_ONLY" not in "\n".join(rows)
+        check_settled(pi, rows[activity(rows)[-1]], "1 thought")
+        assert "SMOKE_THINK_ONLY" not in "\n".join(rows)
         pi.send(b"/smoke-loop\r")
         pi.wait("custom follow-up settles", lambda _, text: "SMOKE_LOOP_AFTER" in text and "⦁" not in text)
         pi.send(EXPAND)
         rows = pi.wait("one row for the timed-out child", lambda _, text: "cancel-smoke.txt" in text)
-        check_loop(rows)
+        check_loop(pi, rows)
         pi.send(b"/activity 2\r")
         pi.wait("script exception ahead of long stdout", lambda _, text: "Error: SMOKE_SCRIPT_FAILURE" in text)
         pi.send(EXPAND)
@@ -332,7 +349,7 @@ def check_activity(root, mode, executable, extension):
         pi.wait("replay custom follow-up", lambda _, text: "SMOKE_LOOP_AFTER" in text)
         pi.send(b"/activity 1\r")
         rows = pi.wait("saved numbered nested write", lambda _, text: "1  WRITE_ONE" in text and "2  WRITE_TWO" in text)
-        check_loop(rows)
+        check_loop(pi, rows)
 
 
 def check_jobs(root, mode, executable, extension):
@@ -341,8 +358,8 @@ def check_jobs(root, mode, executable, extension):
         rows = pi.wait("chained idle completions", lambda _, text: "SMOKE_BATCH" in text and "⦁" not in text)
         first, batch = activity(rows)
         assert first < row_of(rows, "SMOKE_FIRST") < batch < row_of(rows, "SMOKE_BATCH")
-        assert rows[first].strip().endswith("Activity · 1 job")
-        assert rows[batch].strip().endswith("Activity · 1 call · 2 jobs · 1 thought")
+        check_settled(pi, rows[first], "1 job")
+        check_settled(pi, rows[batch], "1 call · 2 jobs · 1 thought")
         assert "[pueue-completion]" not in "\n".join(rows)
         pi.send(EXPAND)
         rows = pi.wait("two numbered jobs", lambda _, text: "✗ (pueue) #6 npm test" in text)
@@ -360,21 +377,27 @@ def check_jobs(root, mode, executable, extension):
         pi.send(b"SMOKE_BUSY\r")
         rows = pi.wait("steer and settle", lambda _, text: "SMOKE_SETTLE" in text and "⦁" not in text)
         assert len(activity(rows)) == 3 and "[pueue-completion]" not in "\n".join(rows)
+        check_settled(pi, rows[activity(rows)[-1]], "1 call · 2 jobs")
         pi.send(EXPAND)
         rows = pi.wait("one mixed tree", lambda _, text: "(pueue) #8 check" in text)
         assert 0 <= nested(rows, FAST) < row_of(rows, "#7 compile") < row_of(rows, "#8 check")
-        # The failed job and failed wrapper should color only their own complete count.
-        ansi = pi.output.decode(errors="ignore")
-        red = re.search(r"(\x1b\[[0-9;]+m)✗", ansi)[1]
-        assert f"1 call · {red}2 jobs\x1b[39m" in ansi
-        assert f"{red}1 call\x1b[39m · 2 jobs" in ansi
+        # While active, each failure colors its own category, not the adjacent count.
+        assert f" · 1 call · {RED}2 jobs{RESET_FG} · 1 thought".encode() in pi.output
+        assert f" · {RED}1 call{RESET_FG} · 2 jobs".encode() in pi.output
+        assert f"{RED}✗ {RESET_FG}".encode() in pi.output
         pi.send(b"/smoke-legacy\r")
         pi.wait("fallback notices", lambda _, text: "LEGACY_NOTICE" in text and "BAD_NOTICE" in text)
     with Pi(executable, root, mode, extension) as pi:
         rows = pi.wait("saved completions", lambda _, text: "BAD_NOTICE" in text)
         first, batch, busy = activity(rows)
         assert first < row_of(rows, "SMOKE_FIRST") < batch < row_of(rows, "SMOKE_BATCH") < busy < row_of(rows, "SMOKE_SETTLE")
-        assert "1 call · 2 jobs" in rows[busy] and "\n".join(rows).count("[pueue-completion]") == 2
+        check_settled(pi, rows[batch], "1 call · 2 jobs · 1 thought")
+        check_settled(pi, rows[busy], "1 call · 2 jobs")
+        assert "\n".join(rows).count("[pueue-completion]") == 2
+        if mode == "fullscreen":
+            # Click beyond the count text on the first, not the latest, tree.
+            pi.click(first, WIDTH - 2)
+            pi.wait("open historical count line", lambda _, text: "✓ (pueue) #4 prepare" in text)
         pi.send(b"/activity 4\r")
         pi.wait("saved continuation detail", lambda _, text: "Checked" in text and "Compiled" not in text)
 

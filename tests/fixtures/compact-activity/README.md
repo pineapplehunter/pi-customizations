@@ -16,12 +16,13 @@ The native leg verifies mouse/alternate-screen mode, prose, Ctrl+O, and
 saved Codemode results. The extension leg checks keyboard expansion on resume
 and separate script/child detail rows, with no output row for timing metadata
 alone. It checks that one Activity sits between pre-tool commentary and the
-answer during streaming, after settlement, and in resumed history. Thinking
-without tools gets a tree before the answer; a plain answer gets no empty tree.
-A provider's `**bold**` summary displays in bold without literal markers. In
-fullscreen it clicks live child rows to reveal their details. Ctrl+O must not
-also expand Pi's native output. Hiding thinking closes open summary details
-without preventing an explicit reveal.
+answer, with the active header during streaming and only dim counts after
+settlement and on replay. Thinking without tools gets a tree before the
+answer; a plain answer gets no empty tree. A provider's `**bold**` summary
+displays in bold without literal markers. In fullscreen it clicks live child
+rows and a historical count line to expand them. Ctrl+O must not also expand
+Pi's native output. Hiding thinking closes open summary details without
+preventing an explicit reveal.
 
 A custom `loop-prompt` starts a separate tree, live and on replay. Its scripts
 exercise a restored nested write, an exception after long stdout, and a timed-out
@@ -38,8 +39,9 @@ The fixture verifies a live nested edit in both modes and resumes a native sessi
 A fresh session uses scripted Pueue notices (no daemon required) to exercise
 idle triggers, steering and before-settle continuation in Pi. It checks saved
 grouping, batch order, independent detail expansion, native fallback for old
-or malformed notices, unchanged model text, and error color spans on the
-calls and jobs counts.
+or malformed notices, and unchanged model text. It checks that failed
+categories are red only while active, and failed entries keep their red `✗`
+when opened.
 
 This does not exercise terminal-owned regular-mode scrollback, retries/abort,
 theme or width changes, or detached extensions.

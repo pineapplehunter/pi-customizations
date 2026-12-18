@@ -107,11 +107,13 @@ Aborting a run, changing sessions or branches, or reloading also disarms the loo
 [Compact Activity](extensions/compact-activity/) replaces `pi-compact-tools`
 with one inline **Activity** tree per prompt in Pi 1.10 when there are
 calls, Pueue jobs or thoughts to show. It sits after any pre-tool commentary
-and before the final answer. The header counts completed calls, completed
-jobs and thoughts. A failure colors the corresponding count.
-While collapsed it shows running calls; expand it to see individual results
-and available thinking from native session history.
-In fullscreen, click any Activity header or row to toggle it.
+and before the final answer. While the response is active, the header counts
+completed calls, completed jobs and thoughts; a failure colors the corresponding
+count. Once the response settles, the header becomes a dim count-only line,
+for example `4 calls · 1 job · 1 thought`.
+While collapsed, the tree shows running calls; expand it to see results and
+available thinking from native session history. Failed entries still show a red `✗`.
+In fullscreen, click any header (including a settled count line) or row to toggle it.
 In either mode, Pi's tool-expand key (default **Ctrl+O**) or `/activity` toggles
 the latest tree; `/activity N` toggles its numbered row. The keyboard path
 always targets the latest tree, not the one you scrolled to. Regular mode

@@ -133,20 +133,26 @@ export class Activity implements Component {
 		const summaries = this.rows.filter((row) => row.summary).length;
 		const count = (n: number, label: string, failed = false) => {
 			const text = `${n} ${label}${n === 1 ? "" : "s"}`;
-			return n && (failed ? theme.fg("error", text) : text);
+			return n ? (this.busy && failed ? theme.fg("error", text) : text) : "";
 		};
 		const counts = [
 			count(calls.length, "call", this.rows.some((row) => !row.job && row.status === "error")),
 			count(jobs.length, "job", jobs.some((row) => row.status === "error")),
 			count(summaries, "thought"),
 		].filter(Boolean).join(" · ");
-		let dot = " ";
+		let header: string;
 		if (this.busy) {
 			// pi-compact-tools' 14-frame cadence, between the active theme's dim and text tones.
 			const wave = (1 + Math.cos(this.frame * 2 * Math.PI / FRAME_COUNT)) / 2;
-			dot = theme.style("⦁", { fg: mixColors(theme.colors.dim, theme.colors.text, 0.1 + 0.6 * wave) });
+			const dot = theme.style("⦁", { fg: mixColors(theme.colors.dim, theme.colors.text, 0.1 + 0.6 * wave) });
+			header = `${theme.fg("dim", this.expanded ? "▾" : "▸")} ${dot} ${theme.bold(theme.fg("text", "Activity"))}${counts ? ` · ${counts}` : ""}`;
+		} else {
+			// Keep an unfinished tree accessible without mixing partial rows into completed counts.
+			const unfinished = counts ? 0 : this.rows.filter((row) => !row.job && !row.scriptNotice
+				&& (row.status === "unfinished" || row.status === "running")).length;
+			header = theme.fg("dim", counts || count(unfinished, "call"));
 		}
-		const lines = ["", ` ${theme.fg("dim", this.expanded ? "▾" : "▸")} ${dot} ${theme.bold(theme.fg("text", "Activity"))}${counts ? ` · ${counts}` : ""}`];
+		const lines = ["", ` ${header}`];
 		this.targets[1] = () => this.toggle();
 		const visible = this.rows.filter((row) => this.expanded || row.status === "running");
 		if (this.thinking && !visible.some((row) => row.status === "running") && (!this.expanded || !summaries)) {
@@ -195,6 +201,6 @@ export class Activity implements Component {
 		if (!this.expanded) {
 			while (lines.length < 2 + this.reservedRows) lines.push("");
 		}
-		return lines.map((line) => truncateToWidth(line, width, "…"));
+		return lines.map((line, index) => truncateToWidth(line, width, index === 1 && !this.busy ? theme.fg("dim", "…") : "…"));
 	}
 }
